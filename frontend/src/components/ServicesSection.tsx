@@ -193,7 +193,6 @@ const agentsData: AgentItem[] = [
 
 export default function ServicesSection() {
   const targetRef = useRef<HTMLDivElement>(null);
-  const [activeIdx, setActiveIdx] = useState(0);
   const [carouselConfig, setCarouselConfig] = useState({
     radius: 640,
     angleStep: 26,
@@ -221,22 +220,6 @@ export default function ServicesSection() {
     offset: ["start start", "end end"],
   });
 
-  // Track active centered card for pagination indicator
-  useEffect(() => {
-    const unsubscribe = scrollYProgress.on("change", (latest) => {
-      if (latest <= 0.02) {
-        setActiveIdx(0);
-      } else if (latest >= 0.88) {
-        setActiveIdx(6);
-      } else {
-        const t = (latest - 0.02) / (0.88 - 0.02);
-        const idx = Math.min(6, Math.max(0, Math.round(t * 6)));
-        setActiveIdx(idx);
-      }
-    });
-    return () => unsubscribe();
-  }, [scrollYProgress]);
-
   // Smooth 3D rotation along the concave circular arc path ("opposite side")
   // Card 1 starts at 0deg; as scroll reaches 0.88, Card 7 centers at +6 * angleStep ("opposite scroll")
   // Movement progression remains right-to-left as confirmed by user ("right to left is fine")
@@ -252,22 +235,6 @@ export default function ServicesSection() {
 
   // Right blur fades out as the last card reaches the center so Card 7 is clearly visible
   const rightBlurOpacity = useTransform(scrollYProgress, [0.82, 0.88], [1, 0]);
-
-  // Smooth click navigation to jump to a specific card
-  const scrollToCard = (index: number) => {
-    if (!targetRef.current) return;
-    const rect = targetRef.current.getBoundingClientRect();
-    const scrollTop = window.scrollY || document.documentElement.scrollTop;
-    const sectionTop = rect.top + scrollTop;
-    const sectionHeight = targetRef.current.offsetHeight;
-    const windowHeight = window.innerHeight;
-    const scrollableDistance = sectionHeight - windowHeight;
-    const progressTarget = 0.02 + (index / 6) * (0.88 - 0.02);
-    window.scrollTo({
-      top: sectionTop + progressTarget * scrollableDistance,
-      behavior: "smooth",
-    });
-  };
 
   return (
     <section
@@ -285,9 +252,6 @@ export default function ServicesSection() {
             <h2 className="text-3xl sm:text-4xl md:text-5xl lg:text-6xl font-black text-[#220709] tracking-[-0.03em]">
               The 7-Agent Architecture
             </h2>
-            <div className="hidden sm:inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#590907]/5 border border-[#590907]/15 text-[#590907] text-xs font-semibold">
-              3D Circular Arc Path
-            </div>
           </div>
 
           {/* 3D Circular Carousel Stage */}
@@ -347,21 +311,6 @@ export default function ServicesSection() {
                 );
               })}
             </motion.div>
-
-            {/* Pagination Arc Indicator */}
-            <div className="flex items-center gap-2 mt-8 z-20">
-              {agentsData.map((_, i) => (
-                <button
-                  key={i}
-                  type="button"
-                  onClick={() => scrollToCard(i)}
-                  aria-label={`Scroll to agent ${i + 1}`}
-                  className={`h-1.5 rounded-full transition-all duration-300 cursor-pointer ${
-                    activeIdx === i ? "w-6 bg-[#590907]" : "w-1.5 bg-[#590907]/25 hover:bg-[#590907]/50"
-                  }`}
-                />
-              ))}
-            </div>
           </div>
         </div>
       </div>
