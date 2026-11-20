@@ -242,7 +242,12 @@ export default function ServicesSection() {
           </div>
 
           {/* Horizontal Scroll Track pinned on vertical scroll */}
-          <div ref={containerRef} className="w-full overflow-hidden">
+          <div ref={containerRef} className="w-full overflow-hidden relative">
+            {/* Left Edge Blur Overlay */}
+            <div className="carousel-blur-edge-left" />
+            {/* Right Edge Blur Overlay */}
+            <div className="carousel-blur-edge-right" />
+
             <motion.div
               ref={carouselRef}
               style={{ x }}

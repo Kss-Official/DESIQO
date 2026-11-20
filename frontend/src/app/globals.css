@@ -222,3 +222,50 @@ body {
 .animate-marquee:hover {
   animation-play-state: paused;
 }
+
+/* -------------------------------------------------------------
+   Horizontal Carousel Edge Blur on Both Sides
+   ------------------------------------------------------------- */
+.carousel-blur-edge-left {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 72px;
+  z-index: 20;
+  pointer-events: none;
+  background: linear-gradient(to right, #E8D2B5 20%, rgba(232, 210, 181, 0.8) 60%, transparent 100%);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  mask-image: linear-gradient(to right, black 30%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to right, black 30%, transparent 100%);
+}
+
+.carousel-blur-edge-right {
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: 72px;
+  z-index: 20;
+  pointer-events: none;
+  background: linear-gradient(to left, #E8D2B5 20%, rgba(232, 210, 181, 0.8) 60%, transparent 100%);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  mask-image: linear-gradient(to left, black 30%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to left, black 30%, transparent 100%);
+}
+
+@media (min-width: 640px) {
+  .carousel-blur-edge-left,
+  .carousel-blur-edge-right {
+    width: 110px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .carousel-blur-edge-left,
+  .carousel-blur-edge-right {
+    width: 150px;
+  }
+}
