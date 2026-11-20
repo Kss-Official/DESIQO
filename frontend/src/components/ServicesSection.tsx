@@ -251,7 +251,7 @@ export default function ServicesSection() {
               {agentsData.map((agent) => (
                 <div
                   key={agent.id}
-                  className="w-[270px] sm:w-[285px] h-[440px] sm:h-[470px] md:h-[485px] shrink-0 rounded-3xl glass-panel-milled border border-[#590907]/15 hover:border-[#590907]/35 hover:bg-white/70 text-[#220709] shadow-sm hover:shadow-xl p-6 flex flex-col justify-between transition-all duration-300 hover:-translate-y-1 group"
+                  className="w-[270px] sm:w-[285px] h-auto shrink-0 rounded-3xl glass-panel-milled border border-[#590907]/15 hover:border-[#590907]/35 hover:bg-white/70 text-[#220709] shadow-sm hover:shadow-xl p-6 flex flex-col transition-all duration-300 hover:-translate-y-1 group"
                 >
                   <div>
                     {/* Card Title & Role */}
