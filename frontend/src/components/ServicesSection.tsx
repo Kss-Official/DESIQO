@@ -193,32 +193,26 @@ const agentsData: AgentItem[] = [
 
 export default function ServicesSection() {
   const targetRef = useRef<HTMLDivElement>(null);
-  const containerRef = useRef<HTMLDivElement>(null);
-  const carouselRef = useRef<HTMLDivElement>(null);
-  const [scrollRange, setScrollRange] = useState(0);
+  const [activeIdx, setActiveIdx] = useState(0);
+  const [carouselConfig, setCarouselConfig] = useState({
+    radius: 640,
+    angleStep: 28,
+  });
 
   useEffect(() => {
-    const calculateScrollRange = () => {
-      if (carouselRef.current && containerRef.current) {
-        const fullWidth = carouselRef.current.scrollWidth;
-        const visibleWidth = containerRef.current.clientWidth;
-        const lastCard = carouselRef.current.lastElementChild as HTMLElement | null;
-        const lastCardWidth = lastCard ? lastCard.offsetWidth : 240;
-
-        // Offset so the last card (Analytics Agent) scrolls to the exact horizontal center
-        const centerOffset = (visibleWidth - lastCardWidth) / 2;
-        const targetScroll = fullWidth - lastCardWidth - centerOffset;
-        setScrollRange(Math.max(0, targetScroll));
+    const updateConfig = () => {
+      const w = window.innerWidth;
+      if (w < 640) {
+        setCarouselConfig({ radius: 460, angleStep: 32 });
+      } else if (w < 1024) {
+        setCarouselConfig({ radius: 540, angleStep: 28 });
+      } else {
+        setCarouselConfig({ radius: 640, angleStep: 28 });
       }
     };
-
-    calculateScrollRange();
-    const timer = setTimeout(calculateScrollRange, 150);
-    window.addEventListener("resize", calculateScrollRange);
-    return () => {
-      clearTimeout(timer);
-      window.removeEventListener("resize", calculateScrollRange);
-    };
+    updateConfig();
+    window.addEventListener("resize", updateConfig);
+    return () => window.removeEventListener("resize", updateConfig);
   }, []);
 
   const { scrollYProgress } = useScroll({
@@ -226,8 +220,30 @@ export default function ServicesSection() {
     offset: ["start start", "end end"],
   });
 
-  // Smooth scroll transformation: cards scroll from start, last card arrives at center at 0.88, then unpins smoothly to next div
-  const x = useTransform(scrollYProgress, [0.02, 0.88], [0, -scrollRange]);
+  // Track active centered card for pagination indicator
+  useEffect(() => {
+    const unsubscribe = scrollYProgress.on("change", (latest) => {
+      if (latest <= 0.02) {
+        setActiveIdx(0);
+      } else if (latest >= 0.88) {
+        setActiveIdx(6);
+      } else {
+        const t = (latest - 0.02) / (0.88 - 0.02);
+        const idx = Math.min(6, Math.max(0, Math.round(t * 6)));
+        setActiveIdx(idx);
+      }
+    });
+    return () => unsubscribe();
+  }, [scrollYProgress]);
+
+  // Smooth 3D rotation along the circular arc path
+  // Card 1 starts at 0deg; as scroll reaches 0.88, Card 7 centers at -6 * angleStep
+  const rotation = useTransform(scrollYProgress, (progress) => {
+    if (progress <= 0.02) return 0;
+    if (progress >= 0.88) return -6 * carouselConfig.angleStep;
+    const t = (progress - 0.02) / (0.88 - 0.02);
+    return -t * 6 * carouselConfig.angleStep;
+  });
 
   // Left blur is completely hidden at start (opacity 0) so Card 1 is crisp; fades in as scrolling begins
   const leftBlurOpacity = useTransform(scrollYProgress, [0.01, 0.08], [0, 1]);
@@ -245,16 +261,19 @@ export default function ServicesSection() {
         {/* Precision Ambient Glow */}
         <div className="absolute top-1/2 left-0 w-[600px] h-[600px] rounded-full bg-[radial-gradient(circle,_rgba(89,9,7,0.08)_0%,_transparent_70%)] blur-[120px] pointer-events-none" />
 
-        <div className="max-w-7xl mx-auto w-full relative z-10">
+        <div className="max-w-7xl mx-auto w-full relative z-10 flex flex-col items-center">
           {/* Section Header */}
-          <div className="mb-6 md:mb-8 pb-4 border-b border-[#590907]/15">
+          <div className="w-full mb-6 md:mb-10 pb-4 border-b border-[#590907]/15 flex items-end justify-between">
             <h2 className="text-3xl sm:text-4xl md:text-5xl lg:text-6xl font-black text-[#220709] tracking-[-0.03em]">
               The 7-Agent Architecture
             </h2>
+            <div className="hidden sm:inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#590907]/5 border border-[#590907]/15 text-[#590907] text-xs font-semibold">
+              3D Circular Arc Path
+            </div>
           </div>
 
-          {/* Horizontal Scroll Track pinned on vertical scroll */}
-          <div ref={containerRef} className="w-full overflow-hidden relative">
+          {/* 3D Circular Carousel Stage */}
+          <div className="w-full relative overflow-hidden flex flex-col items-center justify-center py-6 [perspective:1400px] [perspective-origin:50%_50%] select-none min-h-[380px] sm:min-h-[420px]">
             {/* Left Edge Blur Overlay: hidden at start, fades in smoothly on scroll */}
             <motion.div
               style={{ opacity: leftBlurOpacity }}
@@ -266,35 +285,62 @@ export default function ServicesSection() {
               className="carousel-blur-edge-right"
             />
 
+            {/* Rotating 3D Cylinder Stage */}
             <motion.div
-              ref={carouselRef}
-              style={{ x }}
-              className="flex items-stretch gap-5 w-max pb-2 pt-1"
+              style={{
+                rotateY: rotation,
+                z: -carouselConfig.radius,
+                transformStyle: "preserve-3d",
+              }}
+              className="relative w-[230px] sm:w-[250px] md:w-[260px] h-[260px] sm:h-[280px] flex items-center justify-center"
             >
-              {agentsData.map((agent) => (
-                <div
-                  key={agent.id}
-                  className="w-[225px] sm:w-[240px] h-auto shrink-0 rounded-3xl glass-panel-milled border border-[#590907]/15 hover:border-[#590907]/35 hover:bg-white/70 text-[#220709] shadow-sm hover:shadow-xl p-5 flex flex-col transition-all duration-300 hover:-translate-y-1 group"
-                >
-                  <div>
-                    {/* Card Title & Role */}
+              {agentsData.map((agent, idx) => {
+                const cardAngle = idx * carouselConfig.angleStep;
+
+                return (
+                  <div
+                    key={agent.id}
+                    style={{
+                      position: "absolute",
+                      transform: `rotateY(${cardAngle}deg) translateZ(${carouselConfig.radius}px)`,
+                      transformStyle: "preserve-3d",
+                      backfaceVisibility: "hidden",
+                      WebkitBackfaceVisibility: "hidden",
+                    }}
+                    className="w-[230px] sm:w-[250px] md:w-[260px] h-auto rounded-3xl glass-panel-milled border border-[#590907]/15 hover:border-[#590907]/40 hover:bg-white/75 text-[#220709] shadow-[0_12px_32px_rgba(89,9,7,0.12)] p-5 flex flex-col transition-all duration-300 hover:scale-[1.03] cursor-pointer group"
+                  >
                     <div>
-                      <h3 className="text-lg sm:text-xl font-bold tracking-tight text-[#220709] leading-snug">
-                        {agent.name}
-                      </h3>
-                      <p className="text-xs mt-1.5 font-medium text-[#5A6054] line-clamp-2">
-                        {agent.role}
+                      {/* Card Title & Role */}
+                      <div>
+                        <h3 className="text-lg sm:text-xl font-bold tracking-tight text-[#220709] leading-snug">
+                          {agent.name}
+                        </h3>
+                        <p className="text-xs mt-1.5 font-medium text-[#5A6054] line-clamp-2">
+                          {agent.role}
+                        </p>
+                      </div>
+
+                      {/* Card Description */}
+                      <p className="mt-3.5 text-[#5A6054] text-xs leading-relaxed">
+                        {agent.description}
                       </p>
                     </div>
-
-                    {/* Card Description */}
-                    <p className="mt-3.5 text-[#5A6054] text-xs leading-relaxed">
-                      {agent.description}
-                    </p>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </motion.div>
+
+            {/* Pagination Arc Indicator */}
+            <div className="flex items-center gap-2 mt-8 z-20">
+              {agentsData.map((_, i) => (
+                <div
+                  key={i}
+                  className={`h-1.5 rounded-full transition-all duration-300 ${
+                    activeIdx === i ? "w-6 bg-[#590907]" : "w-1.5 bg-[#590907]/25"
+                  }`}
+                />
+              ))}
+            </div>
           </div>
         </div>
       </div>
