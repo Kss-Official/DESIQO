@@ -3,7 +3,6 @@
 import React, { useRef, useState, useEffect } from "react";
 import { motion, useScroll, useTransform } from "framer-motion";
 import {
-  ArrowUpRight,
   Workflow,
   Calendar,
   PenTool,
@@ -249,49 +248,29 @@ export default function ServicesSection() {
               style={{ x }}
               className="flex items-stretch gap-5 w-max pb-2 pt-1"
             >
-              {agentsData.map((agent) => {
-                const Icon = agent.icon;
-
-                return (
-                  <div
-                    key={agent.id}
-                    className="w-[270px] sm:w-[285px] h-[440px] sm:h-[470px] md:h-[485px] shrink-0 rounded-3xl glass-panel-milled border border-[#590907]/15 hover:border-[#590907]/35 hover:bg-white/70 text-[#220709] shadow-sm hover:shadow-xl p-6 flex flex-col justify-between transition-all duration-300 hover:-translate-y-1 group"
-                  >
+              {agentsData.map((agent) => (
+                <div
+                  key={agent.id}
+                  className="w-[270px] sm:w-[285px] h-[440px] sm:h-[470px] md:h-[485px] shrink-0 rounded-3xl glass-panel-milled border border-[#590907]/15 hover:border-[#590907]/35 hover:bg-white/70 text-[#220709] shadow-sm hover:shadow-xl p-6 flex flex-col justify-between transition-all duration-300 hover:-translate-y-1 group"
+                >
+                  <div>
+                    {/* Card Title & Role */}
                     <div>
-                      {/* Card Header Row */}
-                      <div className="flex items-center justify-between pb-4 border-b border-[#590907]/15">
-                        <div className="flex items-center gap-3">
-                          <span className="text-sm font-mono font-bold tracking-wider text-[#590907]">
-                            {agent.number}
-                          </span>
-                          <div className="w-9 h-9 rounded-xl flex items-center justify-center bg-[#590907] text-[#FAF4EB] shadow-xs">
-                            <Icon size={18} strokeWidth={2.2} />
-                          </div>
-                        </div>
-
-                        <div className="w-9 h-9 rounded-full flex items-center justify-center bg-[#590907] text-[#FAF4EB] shadow-xs transition-transform duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5">
-                          <ArrowUpRight size={16} strokeWidth={2.5} />
-                        </div>
-                      </div>
-
-                      {/* Card Title & Role */}
-                      <div className="pt-4">
-                        <h3 className="text-xl font-bold tracking-tight text-[#220709] leading-snug">
-                          {agent.name}
-                        </h3>
-                        <p className="text-xs mt-1 font-medium text-[#5A6054] line-clamp-1">
-                          {agent.role}
-                        </p>
-                      </div>
-
-                      {/* Card Description */}
-                      <p className="mt-4 text-[#5A6054] text-xs leading-relaxed line-clamp-6">
-                        {agent.description}
+                      <h3 className="text-xl font-bold tracking-tight text-[#220709] leading-snug">
+                        {agent.name}
+                      </h3>
+                      <p className="text-xs mt-1 font-medium text-[#5A6054] line-clamp-1">
+                        {agent.role}
                       </p>
                     </div>
+
+                    {/* Card Description */}
+                    <p className="mt-4 text-[#5A6054] text-xs leading-relaxed line-clamp-6">
+                      {agent.description}
+                    </p>
                   </div>
-                );
-              })}
+                </div>
+              ))}
             </motion.div>
           </div>
         </div>
