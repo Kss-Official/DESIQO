@@ -196,18 +196,19 @@ export default function ServicesSection() {
   const [activeIdx, setActiveIdx] = useState(0);
   const [carouselConfig, setCarouselConfig] = useState({
     radius: 640,
-    angleStep: 28,
+    angleStep: 26,
+    stageZ: 380,
   });
 
   useEffect(() => {
     const updateConfig = () => {
       const w = window.innerWidth;
       if (w < 640) {
-        setCarouselConfig({ radius: 460, angleStep: 32 });
+        setCarouselConfig({ radius: 480, angleStep: 30, stageZ: 280 });
       } else if (w < 1024) {
-        setCarouselConfig({ radius: 540, angleStep: 28 });
+        setCarouselConfig({ radius: 560, angleStep: 28, stageZ: 340 });
       } else {
-        setCarouselConfig({ radius: 640, angleStep: 28 });
+        setCarouselConfig({ radius: 640, angleStep: 26, stageZ: 380 });
       }
     };
     updateConfig();
@@ -236,13 +237,14 @@ export default function ServicesSection() {
     return () => unsubscribe();
   }, [scrollYProgress]);
 
-  // Smooth 3D rotation along the circular arc path
-  // Card 1 starts at 0deg; as scroll reaches 0.88, Card 7 centers at -6 * angleStep
+  // Smooth 3D rotation along the concave circular arc path ("opposite side")
+  // Card 1 starts at 0deg; as scroll reaches 0.88, Card 7 centers at +6 * angleStep ("opposite scroll")
+  // Movement progression remains right-to-left as confirmed by user ("right to left is fine")
   const rotation = useTransform(scrollYProgress, (progress) => {
     if (progress <= 0.02) return 0;
-    if (progress >= 0.88) return -6 * carouselConfig.angleStep;
+    if (progress >= 0.88) return 6 * carouselConfig.angleStep;
     const t = (progress - 0.02) / (0.88 - 0.02);
-    return -t * 6 * carouselConfig.angleStep;
+    return t * 6 * carouselConfig.angleStep;
   });
 
   // Left blur is completely hidden at start (opacity 0) so Card 1 is crisp; fades in as scrolling begins
@@ -250,6 +252,22 @@ export default function ServicesSection() {
 
   // Right blur fades out as the last card reaches the center so Card 7 is clearly visible
   const rightBlurOpacity = useTransform(scrollYProgress, [0.82, 0.88], [1, 0]);
+
+  // Smooth click navigation to jump to a specific card
+  const scrollToCard = (index: number) => {
+    if (!targetRef.current) return;
+    const rect = targetRef.current.getBoundingClientRect();
+    const scrollTop = window.scrollY || document.documentElement.scrollTop;
+    const sectionTop = rect.top + scrollTop;
+    const sectionHeight = targetRef.current.offsetHeight;
+    const windowHeight = window.innerHeight;
+    const scrollableDistance = sectionHeight - windowHeight;
+    const progressTarget = 0.02 + (index / 6) * (0.88 - 0.02);
+    window.scrollTo({
+      top: sectionTop + progressTarget * scrollableDistance,
+      behavior: "smooth",
+    });
+  };
 
   return (
     <section
@@ -285,24 +303,24 @@ export default function ServicesSection() {
               className="carousel-blur-edge-right"
             />
 
-            {/* Rotating 3D Cylinder Stage */}
+            {/* Rotating 3D Concave Cylinder Stage */}
             <motion.div
               style={{
                 rotateY: rotation,
-                z: -carouselConfig.radius,
+                z: carouselConfig.stageZ,
                 transformStyle: "preserve-3d",
               }}
               className="relative w-[230px] sm:w-[250px] md:w-[260px] h-[260px] sm:h-[280px] flex items-center justify-center"
             >
               {agentsData.map((agent, idx) => {
-                const cardAngle = idx * carouselConfig.angleStep;
+                const cardAngle = -idx * carouselConfig.angleStep;
 
                 return (
                   <div
                     key={agent.id}
                     style={{
                       position: "absolute",
-                      transform: `rotateY(${cardAngle}deg) translateZ(${carouselConfig.radius}px)`,
+                      transform: `rotateY(${cardAngle}deg) translateZ(-${carouselConfig.radius}px)`,
                       transformStyle: "preserve-3d",
                       backfaceVisibility: "hidden",
                       WebkitBackfaceVisibility: "hidden",
@@ -333,10 +351,13 @@ export default function ServicesSection() {
             {/* Pagination Arc Indicator */}
             <div className="flex items-center gap-2 mt-8 z-20">
               {agentsData.map((_, i) => (
-                <div
+                <button
                   key={i}
-                  className={`h-1.5 rounded-full transition-all duration-300 ${
-                    activeIdx === i ? "w-6 bg-[#590907]" : "w-1.5 bg-[#590907]/25"
+                  type="button"
+                  onClick={() => scrollToCard(i)}
+                  aria-label={`Scroll to agent ${i + 1}`}
+                  className={`h-1.5 rounded-full transition-all duration-300 cursor-pointer ${
+                    activeIdx === i ? "w-6 bg-[#590907]" : "w-1.5 bg-[#590907]/25 hover:bg-[#590907]/50"
                   }`}
                 />
               ))}
