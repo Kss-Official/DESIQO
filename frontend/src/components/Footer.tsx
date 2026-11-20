@@ -47,6 +47,7 @@ export default function Footer() {
       title: "Kalpanaaa Suite",
       links: [
         { label: "About Kalpanaaa", href: "#" },
+        { label: "Plans & Pricing", href: "#pricing" },
         { label: "Architecture Doc (v1.1)", href: "#" },
         { label: "Festival Calendar API", href: "#" },
         { label: "Brand Asset Vault", href: "#" },

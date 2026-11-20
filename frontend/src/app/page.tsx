@@ -9,6 +9,7 @@ import SecuritySection from "@/components/SecuritySection";
 import MarketingCapabilitiesSection from "@/components/MarketingCapabilitiesSection";
 import TrustedLogosArc from "@/components/TrustedLogosArc";
 import CtaBanner from "@/components/CtaBanner";
+import PricingSection from "@/components/PricingSection";
 import Footer from "@/components/Footer";
 
 export default function Home() {
@@ -23,6 +24,7 @@ export default function Home() {
         <MarketingCapabilitiesSection />
         <TrustedLogosArc />
         <CtaBanner />
+        <PricingSection />
         <Footer />
       </main>
     </SmoothScroll>

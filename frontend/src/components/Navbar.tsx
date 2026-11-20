@@ -23,6 +23,7 @@ export default function Navbar() {
     { label: "Safeguards", href: "#security" },
     { label: "Capabilities", href: "#capabilities" },
     { label: "Platforms", href: "#platforms" },
+    { label: "Pricing", href: "#pricing" },
   ];
 
   return (
