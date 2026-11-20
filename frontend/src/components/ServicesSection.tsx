@@ -75,7 +75,7 @@ export default function ServicesSection() {
       if (carouselRef.current && containerRef.current) {
         const fullWidth = carouselRef.current.scrollWidth;
         const visibleWidth = containerRef.current.clientWidth;
-        setScrollRange(Math.max(0, fullWidth - visibleWidth + 48));
+        setScrollRange(Math.max(0, fullWidth - visibleWidth + 80));
       }
     };
 
@@ -114,30 +114,39 @@ export default function ServicesSection() {
             </h2>
           </div>
 
-          {/* Horizontal Scroll Track pinned on vertical scroll */}
-          <div ref={containerRef} className="w-full overflow-hidden">
-            <motion.div
-              ref={carouselRef}
-              style={{ x }}
-              className="flex items-center gap-6 w-max pb-4 pt-1"
-            >
-              {agentsData.map((agent, idx) => (
-                <div
-                  key={agent.id}
-                  className="w-[250px] sm:w-[270px] md:w-[285px] aspect-[584/1024] shrink-0 rounded-[28px] overflow-hidden shadow-[0_12px_36px_rgba(89,9,7,0.12)] hover:shadow-[0_22px_50px_rgba(89,9,7,0.22)] transition-all duration-300 hover:-translate-y-2 group relative bg-[#FAF4EB] cursor-pointer"
-                >
-                  <Image
-                    src={agent.image}
-                    alt={`${agent.name} - ${agent.tagline}`}
-                    fill
-                    sizes="(max-width: 640px) 250px, (max-width: 768px) 270px, 285px"
-                    className="object-contain transition-transform duration-500 group-hover:scale-[1.02]"
-                    priority={idx < 3}
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-tr from-transparent via-white/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none rounded-[28px]" />
-                </div>
-              ))}
-            </motion.div>
+          {/* 3D Isometric Fanned Card Stage (Pinned right-to-left scroll) */}
+          <div ref={containerRef} className="w-full overflow-hidden py-6">
+            <div className="w-full [perspective:1400px]">
+              <motion.div
+                ref={carouselRef}
+                style={{ x }}
+                className="flex items-center [transform-style:preserve-3d] py-10 px-6 w-max"
+              >
+                {agentsData.map((agent, idx) => (
+                  <div
+                    key={agent.id}
+                    style={{
+                      zIndex: agentsData.length - idx,
+                      transform: "rotateY(-24deg) rotateX(10deg) rotateZ(3deg)",
+                    }}
+                    className={`w-[175px] sm:w-[200px] md:w-[220px] lg:w-[230px] aspect-[584/1024] shrink-0 rounded-[22px] sm:rounded-[26px] overflow-hidden shadow-[-14px_18px_36px_rgba(89,9,7,0.18)] hover:shadow-[-20px_28px_50px_rgba(89,9,7,0.32)] transition-all duration-300 hover:-translate-y-10 hover:scale-108 hover:!z-50 group cursor-pointer relative bg-[#FAF4EB] border border-[#D8A776]/50 ${
+                      idx > 0 ? "-ml-10 sm:-ml-14 md:-ml-16 lg:-ml-18" : ""
+                    }`}
+                  >
+                    <Image
+                      src={agent.image}
+                      alt={`${agent.name} - ${agent.tagline}`}
+                      fill
+                      sizes="(max-width: 640px) 175px, (max-width: 768px) 200px, 230px"
+                      className="object-contain transition-transform duration-500 group-hover:scale-[1.03]"
+                      priority={idx < 4}
+                    />
+                    {/* 3D Specular Sheen on Hover */}
+                    <div className="absolute inset-0 bg-gradient-to-tr from-transparent via-white/20 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none rounded-[22px] sm:rounded-[26px]" />
+                  </div>
+                ))}
+              </motion.div>
+            </div>
           </div>
         </div>
       </div>
