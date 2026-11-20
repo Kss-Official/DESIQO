@@ -202,7 +202,13 @@ export default function ServicesSection() {
       if (carouselRef.current && containerRef.current) {
         const fullWidth = carouselRef.current.scrollWidth;
         const visibleWidth = containerRef.current.clientWidth;
-        setScrollRange(Math.max(0, fullWidth - visibleWidth + 40));
+        const lastCard = carouselRef.current.lastElementChild as HTMLElement | null;
+        const lastCardWidth = lastCard ? lastCard.offsetWidth : 240;
+
+        // Offset so the last card (Analytics Agent) scrolls to the exact horizontal center
+        const centerOffset = (visibleWidth - lastCardWidth) / 2;
+        const targetScroll = fullWidth - lastCardWidth - centerOffset;
+        setScrollRange(Math.max(0, targetScroll));
       }
     };
 
@@ -220,14 +226,20 @@ export default function ServicesSection() {
     offset: ["start start", "end end"],
   });
 
-  // Smooth scroll transformation from right to left
-  const x = useTransform(scrollYProgress, [0.04, 0.96], [0, -scrollRange]);
+  // Smooth scroll transformation: cards scroll from start, last card arrives at center at 0.88, then unpins smoothly to next div
+  const x = useTransform(scrollYProgress, [0.02, 0.88], [0, -scrollRange]);
+
+  // Left blur is completely hidden at start (opacity 0) so Card 1 is crisp; fades in as scrolling begins
+  const leftBlurOpacity = useTransform(scrollYProgress, [0.01, 0.08], [0, 1]);
+
+  // Right blur fades out as the last card reaches the center so Card 7 is clearly visible
+  const rightBlurOpacity = useTransform(scrollYProgress, [0.82, 0.88], [1, 0]);
 
   return (
     <section
       id="agents"
       ref={targetRef}
-      className="relative h-[300vh] bg-[#E8D2B5] border-t border-[#590907]/15 scroll-mt-24"
+      className="relative h-[240vh] bg-[#E8D2B5] border-t border-[#590907]/15 scroll-mt-24"
     >
       <div className="sticky top-0 h-screen flex flex-col justify-center overflow-hidden px-6 md:px-12 lg:px-16 pt-24 md:pt-28 pb-8 md:pb-12">
         {/* Precision Ambient Glow */}
@@ -243,10 +255,16 @@ export default function ServicesSection() {
 
           {/* Horizontal Scroll Track pinned on vertical scroll */}
           <div ref={containerRef} className="w-full overflow-hidden relative">
-            {/* Left Edge Blur Overlay */}
-            <div className="carousel-blur-edge-left" />
-            {/* Right Edge Blur Overlay */}
-            <div className="carousel-blur-edge-right" />
+            {/* Left Edge Blur Overlay: hidden at start, fades in smoothly on scroll */}
+            <motion.div
+              style={{ opacity: leftBlurOpacity }}
+              className="carousel-blur-edge-left"
+            />
+            {/* Right Edge Blur Overlay: fades out as last card centers */}
+            <motion.div
+              style={{ opacity: rightBlurOpacity }}
+              className="carousel-blur-edge-right"
+            />
 
             <motion.div
               ref={carouselRef}
