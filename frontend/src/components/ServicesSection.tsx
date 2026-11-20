@@ -274,7 +274,7 @@ export default function ServicesSection() {
                 z: carouselConfig.stageZ,
                 transformStyle: "preserve-3d",
               }}
-              className="relative w-[230px] sm:w-[250px] md:w-[260px] h-[260px] sm:h-[280px] flex items-center justify-center"
+              className="relative w-[240px] sm:w-[260px] h-[260px] sm:h-[280px] flex items-center justify-center"
             >
               {agentsData.map((agent, idx) => {
                 const cardAngle = -idx * carouselConfig.angleStep;
@@ -289,21 +289,21 @@ export default function ServicesSection() {
                       backfaceVisibility: "hidden",
                       WebkitBackfaceVisibility: "hidden",
                     }}
-                    className="w-[230px] sm:w-[250px] md:w-[260px] h-auto rounded-3xl glass-panel-milled border border-[#590907]/15 hover:border-[#590907]/40 hover:bg-white/75 text-[#220709] shadow-[0_12px_32px_rgba(89,9,7,0.12)] p-5 flex flex-col transition-all duration-300 hover:scale-[1.03] cursor-pointer group"
+                    className="w-[240px] sm:w-[260px] h-[260px] sm:h-[280px] rounded-3xl glass-panel-milled border border-[#590907]/15 hover:border-[#590907]/40 hover:bg-white/75 text-[#220709] shadow-[0_12px_32px_rgba(89,9,7,0.12)] p-5 flex flex-col justify-between transition-all duration-300 hover:scale-[1.03] cursor-pointer group select-none"
                   >
                     <div>
                       {/* Card Title & Role */}
                       <div>
-                        <h3 className="text-lg sm:text-xl font-bold tracking-tight text-[#220709] leading-snug">
+                        <h3 className="text-lg sm:text-xl font-bold tracking-tight text-[#220709] leading-snug min-h-[50px] sm:min-h-[56px] flex items-center">
                           {agent.name}
                         </h3>
-                        <p className="text-xs mt-1.5 font-medium text-[#5A6054] line-clamp-2">
+                        <p className="text-xs mt-1 font-medium text-[#5A6054] line-clamp-2 min-h-[32px]">
                           {agent.role}
                         </p>
                       </div>
 
                       {/* Card Description */}
-                      <p className="mt-3.5 text-[#5A6054] text-xs leading-relaxed">
+                      <p className="mt-3 text-[#5A6054] text-xs leading-relaxed line-clamp-4">
                         {agent.description}
                       </p>
                     </div>
