@@ -46,6 +46,16 @@ body {
   color: #FAF4EB;
 }
 
+/* Prevent Browser Blue Autofill Tint */
+input:-webkit-autofill,
+input:-webkit-autofill:hover, 
+input:-webkit-autofill:focus, 
+input:-webkit-autofill:active {
+  -webkit-box-shadow: 0 0 0 1000px rgba(255, 255, 255, 0.95) inset !important;
+  -webkit-text-fill-color: #220709 !important;
+  transition: background-color 5000s ease-in-out 0s;
+}
+
 /* Custom Ultra-Slim Scrollbar */
 ::-webkit-scrollbar {
   width: 5px;
@@ -205,22 +215,6 @@ body {
 
 .animate-cursor-blink {
   animation: cursor-blink 0.85s infinite;
-}
-
-/* Infinite Marquee */
-@keyframes marquee {
-  0% { transform: translateX(0%); }
-  100% { transform: translateX(-50%); }
-}
-
-.animate-marquee {
-  display: flex;
-  width: 200%;
-  animation: marquee 32s linear infinite;
-}
-
-.animate-marquee:hover {
-  animation-play-state: paused;
 }
 
 /* -------------------------------------------------------------

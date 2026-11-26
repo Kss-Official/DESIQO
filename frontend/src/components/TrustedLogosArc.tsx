@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useRef, useEffect } from "react";
 
 // Platform Official SVG Logos
 const LinkedInLogo = () => (
@@ -9,9 +9,9 @@ const LinkedInLogo = () => (
   </svg>
 );
 
-const MetaLogo = () => (
+const FacebookLogo = () => (
   <svg className="w-8 h-8 fill-current" viewBox="0 0 24 24">
-    <path d="M12 7.15c-1.39 0-2.61.64-3.41 1.67-.78-1.03-2-1.67-3.39-1.67C2.33 7.15 0 9.48 0 12.35c0 3.23 2.92 6.05 6.2 6.05 2.1 0 3.82-1.15 4.8-2.64.98 1.49 2.7 2.64 4.8 2.64 3.28 0 6.2-2.82 6.2-6.05 0-2.87-2.33-5.2-5.2-5.2-1.39 0-2.61.64-3.41 1.67-.78-1.03-2-1.67-3.39-1.67zm-6.8 9.15c-1.99 0-3.6-1.61-3.6-3.6 0-1.99 1.61-3.6 3.6-3.6 1.4 0 2.58.79 3.17 1.95l.43.85.43-.85c.59-1.16 1.77-1.95 3.17-1.95 1.99 0 3.6 1.61 3.6 3.6 0 1.99-1.61 3.6-3.6 3.6-1.55 0-2.91-.97-3.41-2.43h-3.38c-.5 1.46-1.86 2.43-3.41 2.43z" />
+    <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z" />
   </svg>
 );
 
@@ -45,25 +45,156 @@ const MicrosoftLogo = () => (
   </svg>
 );
 
-const KalpanaaaLogo = () => (
-  <svg className="w-8 h-8 fill-none stroke-current" viewBox="0 0 24 24">
-    <circle cx="12" cy="12" r="7.5" strokeWidth="2.2" />
-    <line x1="12" y1="2" x2="12" y2="22" strokeWidth="2.2" strokeLinecap="round" />
-  </svg>
-);
-
 const platformIntegrations = [
-  { name: "LinkedIn", logo: <LinkedInLogo />, desc: "Company Pages API (V1 Primary)" },
-  { name: "Meta Facebook", logo: <MetaLogo />, desc: "Meta Graph API v20.0" },
-  { name: "Instagram", logo: <InstagramLogo />, desc: "Professional Graph Publishing" },
-  { name: "Pinterest", logo: <PinterestLogo />, desc: "Business Boards & Visual Pins" },
-  { name: "X (Twitter)", logo: <XLogo />, desc: "Developer API Adapters" },
-  { name: "Gemini AI", logo: <GeminiLogo />, desc: "Tier 0 Flash-Lite Engine" },
-  { name: "Microsoft", logo: <MicrosoftLogo />, desc: "OIDC / PKCE Single Sign-On" },
-  { name: "Kalpanaaa", logo: <KalpanaaaLogo />, desc: "Workspace Isolation Layer" },
+  { name: "LinkedIn", logo: <LinkedInLogo /> },
+  { name: "Facebook", logo: <FacebookLogo /> },
+  { name: "Instagram", logo: <InstagramLogo /> },
+  { name: "Pinterest", logo: <PinterestLogo /> },
+  { name: "X (Twitter)", logo: <XLogo /> },
+  { name: "Gemini AI", logo: <GeminiLogo /> },
+  { name: "Microsoft", logo: <MicrosoftLogo /> },
 ];
 
 export default function TrustedLogosArc() {
+  const BASE_SPEED = -1.2; // Continuous gliding speed towards left (px/frame)
+  const DECELERATION_RATE = 0.038; // Smooth friction decay curve toward base speed
+
+  const trackRef = useRef<HTMLDivElement>(null);
+  const firstSetRef = useRef<HTMLDivElement>(null);
+  const secondSetRef = useRef<HTMLDivElement>(null);
+
+  const position = useRef(0);
+  const speed = useRef(BASE_SPEED);
+  const isDragging = useRef(false);
+  const lastX = useRef(0);
+  const lastTime = useRef(0);
+  const dragVelocity = useRef(0);
+  const singleSetWidth = useRef(0);
+
+  useEffect(() => {
+    let animId: number;
+
+    const measure = () => {
+      if (firstSetRef.current && secondSetRef.current) {
+        singleSetWidth.current = secondSetRef.current.offsetLeft - firstSetRef.current.offsetLeft;
+      }
+    };
+
+    // Initial measure after layout
+    measure();
+    const timer = setTimeout(measure, 150);
+    window.addEventListener("resize", measure);
+
+    const loop = () => {
+      if (!isDragging.current && trackRef.current) {
+        // Apply velocity to position
+        position.current += speed.current;
+
+        // Smoothly decelerate towards BASE_SPEED (cruising left)
+        if (Math.abs(speed.current - BASE_SPEED) > 0.02) {
+          speed.current += (BASE_SPEED - speed.current) * DECELERATION_RATE;
+        } else {
+          speed.current = BASE_SPEED;
+        }
+
+        // Seamless infinite cyclic wrapping
+        if (singleSetWidth.current > 0) {
+          while (position.current <= -singleSetWidth.current) {
+            position.current += singleSetWidth.current;
+          }
+          while (position.current > 0) {
+            position.current -= singleSetWidth.current;
+          }
+        }
+
+        trackRef.current.style.transform = `translate3d(${position.current}px, 0, 0)`;
+      }
+
+      animId = requestAnimationFrame(loop);
+    };
+
+    animId = requestAnimationFrame(loop);
+
+    return () => {
+      cancelAnimationFrame(animId);
+      clearTimeout(timer);
+      window.removeEventListener("resize", measure);
+    };
+  }, []);
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    isDragging.current = true;
+    lastX.current = e.clientX;
+    lastTime.current = performance.now();
+    dragVelocity.current = 0;
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!isDragging.current || !trackRef.current) return;
+
+    const now = performance.now();
+    const dt = now - lastTime.current;
+    const dx = e.clientX - lastX.current;
+
+    if (dt > 0) {
+      // Calculate instantaneous velocity normalized to 60fps frame
+      const instantVelocity = (dx / dt) * 16.67;
+      dragVelocity.current = dragVelocity.current * 0.35 + instantVelocity * 0.65;
+      lastX.current = e.clientX;
+      lastTime.current = now;
+    }
+
+    position.current += dx;
+
+    // Apply immediate wrapping while dragging
+    if (singleSetWidth.current > 0) {
+      while (position.current <= -singleSetWidth.current) {
+        position.current += singleSetWidth.current;
+      }
+      while (position.current > 0) {
+        position.current -= singleSetWidth.current;
+      }
+    }
+
+    trackRef.current.style.transform = `translate3d(${position.current}px, 0, 0)`;
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!isDragging.current) return;
+    isDragging.current = false;
+    try {
+      (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
+    } catch {
+      // Ignore if pointer capture already lost
+    }
+
+    // If user flicked with noticeable momentum, launch with amplified velocity
+    if (Math.abs(dragVelocity.current) > 0.4) {
+      speed.current = Math.max(Math.min(dragVelocity.current * 1.5, 45), -45);
+    } else {
+      speed.current = BASE_SPEED;
+    }
+  };
+
+  const renderCardSet = (ref?: React.RefObject<HTMLDivElement | null>) => (
+    <div ref={ref} className="flex items-center gap-8 md:gap-12 shrink-0">
+      {platformIntegrations.map((item, i) => (
+        <div
+          key={`${item.name}-${i}`}
+          className="flex flex-col items-center justify-center min-w-[170px] md:min-w-[200px] py-4 px-6 rounded-2xl glass-panel-milled border border-[#590907]/15 hover:border-[#590907]/40 transition-all duration-300 group shadow-md hover:shadow-lg select-none"
+        >
+          <div className="w-10 h-10 flex items-center justify-center text-[#590907] group-hover:text-[#7A0E12] group-hover:scale-110 transition-all duration-300 mb-2 pointer-events-none">
+            {item.logo}
+          </div>
+          <span className="text-base md:text-lg font-bold tracking-tight text-[#220709] group-hover:text-[#590907] transition-all duration-300 font-sans pointer-events-none">
+            {item.name}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+
   return (
     <section id="platforms" className="relative py-32 px-6 md:px-12 lg:px-16 bg-[#E8D2B5] border-t border-[#590907]/15 overflow-hidden">
       {/* Curved glowing horizon arc */}
@@ -81,30 +212,28 @@ export default function TrustedLogosArc() {
           and format validation specific to each social network.
         </p>
 
-        {/* Seamless Infinite Marquee */}
-        <div className="mt-16 relative overflow-hidden py-6">
+        {/* Interactive Momentum Marquee with Drag & Flick */}
+        <div
+          className="mt-16 relative overflow-hidden py-6 cursor-grab active:cursor-grabbing select-none touch-pan-y"
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerUp}
+        >
           {/* Edge gradient masks */}
           <div className="absolute top-0 bottom-0 left-0 w-24 md:w-48 bg-gradient-to-r from-[#E8D2B5] to-transparent z-20 pointer-events-none" />
           <div className="absolute top-0 bottom-0 right-0 w-24 md:w-48 bg-gradient-to-l from-[#E8D2B5] to-transparent z-20 pointer-events-none" />
 
-          {/* Marquee track */}
-          <div className="animate-marquee flex items-center gap-8 md:gap-12">
-            {[...platformIntegrations, ...platformIntegrations].map((item, i) => (
-              <div
-                key={`${item.name}-${i}`}
-                className="flex flex-col items-center justify-center min-w-[200px] md:min-w-[230px] p-5 rounded-2xl glass-panel-milled border border-[#590907]/15 hover:border-[#590907]/40 transition-all duration-300 group cursor-default shadow-md hover:shadow-lg"
-              >
-                <div className="w-10 h-10 flex items-center justify-center text-[#590907] group-hover:text-[#7A0E12] group-hover:scale-110 transition-all duration-300 mb-2.5">
-                  {item.logo}
-                </div>
-                <span className="text-base md:text-lg font-bold tracking-tight text-[#220709] group-hover:text-[#590907] transition-all duration-300 font-sans">
-                  {item.name}
-                </span>
-                <span className="text-[10px] font-mono text-[#5A6054] tracking-wider uppercase mt-1 font-semibold text-center">
-                  {item.desc}
-                </span>
-              </div>
-            ))}
+          {/* Marquee track with momentum physics */}
+          <div
+            ref={trackRef}
+            className="flex items-center gap-8 md:gap-12 w-max will-change-transform"
+            style={{ transform: "translate3d(0, 0, 0)" }}
+          >
+            {renderCardSet(firstSetRef)}
+            {renderCardSet(secondSetRef)}
+            {renderCardSet()}
+            {renderCardSet()}
           </div>
         </div>
       </div>
