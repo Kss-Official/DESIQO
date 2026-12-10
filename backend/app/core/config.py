@@ -1,3 +1,4 @@
+import json
 from typing import List, Set, Union
 from urllib.parse import urlparse
 from pydantic import field_validator
@@ -8,9 +9,10 @@ class Settings(BaseSettings):
     PROJECT_NAME: str = "DesiQo API"
     VERSION: str = "1.0.0"
     API_V1_STR: str = "/api/v1"
-    BACKEND_CORS_ORIGINS: List[str] = [
+    BACKEND_CORS_ORIGINS: Union[List[str], str] = [
         "http://localhost:3000",
         "http://localhost:3004",
+        "https://desi-qo-kss-project.vercel.app",
     ]
 
     DATABASE_URL: str = ""
@@ -57,10 +59,18 @@ class Settings(BaseSettings):
     @field_validator("BACKEND_CORS_ORIGINS", mode="before")
     @classmethod
     def assemble_cors_origins(cls, v: Union[str, List[str]]) -> List[str]:
-        if isinstance(v, str) and not v.startswith("["):
-            return [i.strip() for i in v.split(",") if i.strip()]
+        if isinstance(v, str):
+            raw = v.strip()
+            if not raw:
+                return []
+            if raw.startswith("["):
+                parsed = json.loads(raw)
+                if isinstance(parsed, list):
+                    return [str(i).strip().rstrip("/") for i in parsed if str(i).strip()]
+                return []
+            return [i.strip().rstrip("/") for i in raw.split(",") if i.strip()]
         if isinstance(v, list):
-            return v
+            return [str(i).strip().rstrip("/") for i in v if str(i).strip()]
         return []
 
     @property
