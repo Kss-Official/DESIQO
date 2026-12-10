@@ -31,10 +31,15 @@ div[data-nextjs-route-announcer] {
   visibility: hidden !important;
   pointer-events: none !important;
 }
+html {
+  overflow-x: clip;
+  scroll-behavior: smooth;
+}
+
 body {
   background-color: #E8D2B5;
   color: #220709;
-  overflow-x: hidden;
+  overflow-x: clip;
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -44,6 +49,16 @@ body {
 ::selection {
   background: #590907;
   color: #FAF4EB;
+}
+
+/* Prevent Browser Blue Autofill Tint */
+input:-webkit-autofill,
+input:-webkit-autofill:hover, 
+input:-webkit-autofill:focus, 
+input:-webkit-autofill:active {
+  -webkit-box-shadow: 0 0 0 1000px rgba(255, 255, 255, 0.95) inset !important;
+  -webkit-text-fill-color: #220709 !important;
+  transition: background-color 5000s ease-in-out 0s;
 }
 
 /* Custom Ultra-Slim Scrollbar */
@@ -207,18 +222,67 @@ body {
   animation: cursor-blink 0.85s infinite;
 }
 
-/* Infinite Marquee */
-@keyframes marquee {
-  0% { transform: translateX(0%); }
-  100% { transform: translateX(-50%); }
+/* -------------------------------------------------------------
+   Horizontal Carousel Edge Blur on Both Sides
+   ------------------------------------------------------------- */
+.carousel-blur-edge-left {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 36px;
+  z-index: 20;
+  pointer-events: none;
+  background: linear-gradient(to right, #E8D2B5 20%, rgba(232, 210, 181, 0.8) 60%, transparent 100%);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  mask-image: linear-gradient(to right, black 30%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to right, black 30%, transparent 100%);
 }
 
-.animate-marquee {
-  display: flex;
-  width: 200%;
-  animation: marquee 32s linear infinite;
+.carousel-blur-edge-right {
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: 36px;
+  z-index: 20;
+  pointer-events: none;
+  background: linear-gradient(to left, #E8D2B5 20%, rgba(232, 210, 181, 0.8) 60%, transparent 100%);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  mask-image: linear-gradient(to left, black 30%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to left, black 30%, transparent 100%);
 }
 
-.animate-marquee:hover {
-  animation-play-state: paused;
+@media (min-width: 640px) {
+  .carousel-blur-edge-left,
+  .carousel-blur-edge-right {
+    width: 80px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .carousel-blur-edge-left,
+  .carousel-blur-edge-right {
+    width: 135px;
+  }
+}
+
+@media print {
+  @page {
+    size: A4;
+    margin: 0;
+  }
+
+  html,
+  body {
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    padding: 10mm 12mm !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
 }

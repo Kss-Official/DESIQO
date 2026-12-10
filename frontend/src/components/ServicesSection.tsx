@@ -3,7 +3,6 @@
 import React, { useRef, useState, useEffect } from "react";
 import { motion, useScroll, useTransform } from "framer-motion";
 import {
-  ArrowUpRight,
   Workflow,
   Calendar,
   PenTool,
@@ -194,26 +193,26 @@ const agentsData: AgentItem[] = [
 
 export default function ServicesSection() {
   const targetRef = useRef<HTMLDivElement>(null);
-  const containerRef = useRef<HTMLDivElement>(null);
-  const carouselRef = useRef<HTMLDivElement>(null);
-  const [scrollRange, setScrollRange] = useState(0);
+  const [carouselConfig, setCarouselConfig] = useState({
+    radius: 640,
+    angleStep: 26,
+    stageZ: 380,
+  });
 
   useEffect(() => {
-    const calculateScrollRange = () => {
-      if (carouselRef.current && containerRef.current) {
-        const fullWidth = carouselRef.current.scrollWidth;
-        const visibleWidth = containerRef.current.clientWidth;
-        setScrollRange(Math.max(0, fullWidth - visibleWidth + 40));
+    const updateConfig = () => {
+      const w = window.innerWidth;
+      if (w < 640) {
+        setCarouselConfig({ radius: 480, angleStep: 30, stageZ: 280 });
+      } else if (w < 1024) {
+        setCarouselConfig({ radius: 560, angleStep: 28, stageZ: 340 });
+      } else {
+        setCarouselConfig({ radius: 640, angleStep: 26, stageZ: 380 });
       }
     };
-
-    calculateScrollRange();
-    const timer = setTimeout(calculateScrollRange, 150);
-    window.addEventListener("resize", calculateScrollRange);
-    return () => {
-      clearTimeout(timer);
-      window.removeEventListener("resize", calculateScrollRange);
-    };
+    updateConfig();
+    window.addEventListener("resize", updateConfig);
+    return () => window.removeEventListener("resize", updateConfig);
   }, []);
 
   const { scrollYProgress } = useScroll({
@@ -221,71 +220,90 @@ export default function ServicesSection() {
     offset: ["start start", "end end"],
   });
 
-  // Smooth scroll transformation from right to left
-  const x = useTransform(scrollYProgress, [0.04, 0.96], [0, -scrollRange]);
+  // Smooth 3D rotation along the concave circular arc path ("opposite side")
+  // Card 1 starts at 0deg; as scroll reaches 0.88, Card 7 centers at +6 * angleStep ("opposite scroll")
+  // Movement progression remains right-to-left as confirmed by user ("right to left is fine")
+  const rotation = useTransform(scrollYProgress, (progress) => {
+    if (progress <= 0.02) return 0;
+    if (progress >= 0.88) return 6 * carouselConfig.angleStep;
+    const t = (progress - 0.02) / (0.88 - 0.02);
+    return t * 6 * carouselConfig.angleStep;
+  });
+
+  // Left blur is completely hidden at start (opacity 0) so Card 1 is crisp; fades in as scrolling begins
+  const leftBlurOpacity = useTransform(scrollYProgress, [0.01, 0.08], [0, 1]);
+
+  // Right blur fades out as the last card reaches the center so Card 7 is clearly visible
+  const rightBlurOpacity = useTransform(scrollYProgress, [0.82, 0.88], [1, 0]);
 
   return (
     <section
       id="agents"
       ref={targetRef}
-      className="relative h-[300vh] bg-[#E8D2B5] border-t border-[#590907]/15 scroll-mt-24"
+      className="relative h-[210dvh] sm:h-[230dvh] md:h-[240dvh] bg-[#E8D2B5] border-t border-[#590907]/15 scroll-mt-24"
     >
-      <div className="sticky top-0 h-screen flex flex-col justify-center overflow-hidden px-6 md:px-12 lg:px-16 pt-24 md:pt-28 pb-8 md:pb-12">
+      <div className="sticky top-0 h-dvh flex flex-col justify-center overflow-hidden px-4 sm:px-6 md:px-12 lg:px-16 pt-20 sm:pt-24 md:pt-28 pb-6 sm:pb-8 md:pb-12">
         {/* Precision Ambient Glow */}
         <div className="absolute top-1/2 left-0 w-[600px] h-[600px] rounded-full bg-[radial-gradient(circle,_rgba(89,9,7,0.08)_0%,_transparent_70%)] blur-[120px] pointer-events-none" />
 
-        <div className="max-w-7xl mx-auto w-full relative z-10">
+        <div className="max-w-7xl mx-auto w-full relative z-10 flex flex-col items-center">
           {/* Section Header */}
-          <div className="mb-6 md:mb-8 pb-4 border-b border-[#590907]/15">
-            <h2 className="text-3xl sm:text-4xl md:text-5xl lg:text-6xl font-black text-[#220709] tracking-[-0.03em]">
+          <div className="w-full mb-5 sm:mb-6 md:mb-10 pb-3 sm:pb-4 border-b border-[#590907]/15 flex items-end justify-between">
+            <h2 className="text-2xl sm:text-4xl md:text-5xl lg:text-6xl font-black text-[#220709] tracking-[-0.03em]">
               The 7-Agent Architecture
             </h2>
           </div>
 
-          {/* Horizontal Scroll Track pinned on vertical scroll */}
-          <div ref={containerRef} className="w-full overflow-hidden">
+          {/* 3D Circular Carousel Stage */}
+          <div className="w-full relative overflow-hidden flex flex-col items-center justify-center py-4 sm:py-6 [perspective:1400px] [perspective-origin:50%_50%] select-none min-h-[340px] sm:min-h-[420px]">
+            {/* Left Edge Blur Overlay: hidden at start, fades in smoothly on scroll */}
             <motion.div
-              ref={carouselRef}
-              style={{ x }}
-              className="flex items-stretch gap-5 w-max pb-2 pt-1"
+              style={{ opacity: leftBlurOpacity }}
+              className="carousel-blur-edge-left"
+            />
+            {/* Right Edge Blur Overlay: fades out as last card centers */}
+            <motion.div
+              style={{ opacity: rightBlurOpacity }}
+              className="carousel-blur-edge-right"
+            />
+
+            {/* Rotating 3D Concave Cylinder Stage */}
+            <motion.div
+              style={{
+                rotateY: rotation,
+                z: carouselConfig.stageZ,
+                transformStyle: "preserve-3d",
+              }}
+              className="relative w-[240px] sm:w-[260px] h-[260px] sm:h-[280px] flex items-center justify-center"
             >
-              {agentsData.map((agent) => {
-                const Icon = agent.icon;
+              {agentsData.map((agent, idx) => {
+                const cardAngle = -idx * carouselConfig.angleStep;
 
                 return (
                   <div
                     key={agent.id}
-                    className="w-[270px] sm:w-[285px] h-[440px] sm:h-[470px] md:h-[485px] shrink-0 rounded-3xl glass-panel-milled border border-[#590907]/15 hover:border-[#590907]/35 hover:bg-white/70 text-[#220709] shadow-sm hover:shadow-xl p-6 flex flex-col justify-between transition-all duration-300 hover:-translate-y-1 group"
+                    style={{
+                      position: "absolute",
+                      transform: `rotateY(${cardAngle}deg) translateZ(-${carouselConfig.radius}px)`,
+                      transformStyle: "preserve-3d",
+                      backfaceVisibility: "hidden",
+                      WebkitBackfaceVisibility: "hidden",
+                    }}
+                    className="w-[240px] sm:w-[260px] h-[260px] sm:h-[280px] rounded-3xl glass-panel-milled border border-[#590907]/15 hover:border-[#590907]/40 hover:bg-white/75 text-[#220709] shadow-[0_12px_32px_rgba(89,9,7,0.12)] p-4 sm:p-5 flex flex-col justify-between overflow-hidden transition-all duration-300 hover:scale-[1.03] cursor-pointer group select-none"
                   >
                     <div>
-                      {/* Card Header Row */}
-                      <div className="flex items-center justify-between pb-4 border-b border-[#590907]/15">
-                        <div className="flex items-center gap-3">
-                          <span className="text-sm font-mono font-bold tracking-wider text-[#590907]">
-                            {agent.number}
-                          </span>
-                          <div className="w-9 h-9 rounded-xl flex items-center justify-center bg-[#590907] text-[#FAF4EB] shadow-xs">
-                            <Icon size={18} strokeWidth={2.2} />
-                          </div>
-                        </div>
-
-                        <div className="w-9 h-9 rounded-full flex items-center justify-center bg-[#590907] text-[#FAF4EB] shadow-xs transition-transform duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5">
-                          <ArrowUpRight size={16} strokeWidth={2.5} />
-                        </div>
-                      </div>
-
                       {/* Card Title & Role */}
-                      <div className="pt-4">
-                        <h3 className="text-xl font-bold tracking-tight text-[#220709] leading-snug">
+                      <div>
+                        <h3 className="text-lg sm:text-xl font-bold tracking-tight text-[#220709] leading-snug min-h-[50px] sm:min-h-[56px] flex items-center">
                           {agent.name}
                         </h3>
-                        <p className="text-xs mt-1 font-medium text-[#5A6054] line-clamp-1">
+                        <p className="text-xs mt-1 font-medium text-[#5A6054] line-clamp-2 min-h-[32px]">
                           {agent.role}
                         </p>
                       </div>
 
                       {/* Card Description */}
-                      <p className="mt-4 text-[#5A6054] text-xs leading-relaxed line-clamp-6">
+                      <p className="mt-3 text-[#5A6054] text-xs leading-relaxed line-clamp-4">
                         {agent.description}
                       </p>
                     </div>

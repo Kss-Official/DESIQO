@@ -1,0 +1,531 @@
+import base64
+from contextlib import contextmanager
+import datetime as dt
+import json
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+import httpx
+
+from app.core.crypto import decrypt_secret, encrypt_secret
+from app.core.security import VerifiedJwtUser
+from app.main import app
+from app.services.publishing_service import (
+    compute_token_health,
+    parse_scheduled_datetime,
+    sanitize_social_error,
+)
+from app.services.tenancy_service import ServerAuthContext
+
+client = TestClient(app)
+
+
+def _ctx(
+    startup_id="DSQ-STARTUP-44441111",
+    role="startup_owner",
+    user_id="44441111-4444-4444-8444-444411111111",
+    is_admin=False,
+):
+    return ServerAuthContext(
+        user=VerifiedJwtUser(
+            id=user_id,
+            email="admin@desiqo.test" if is_admin else "owner@desiqo.test",
+            name="Phase4 Owner",
+        ),
+        role=role,
+        is_platform_admin=is_admin,
+        startup_id=startup_id,
+        member_role=role if role in ("startup_owner", "startup_member") else "startup_owner",
+    )
+
+
+class _FakeAsyncClient:
+    def __init__(self, handler, **_kwargs):
+        self.handler = handler
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb):
+        return False
+
+    async def post(self, url, **kwargs):
+        return await self.handler("POST", url, **kwargs)
+
+    async def get(self, url, **kwargs):
+        return await self.handler("GET", url, **kwargs)
+
+    async def put(self, url, **kwargs):
+        return await self.handler("PUT", url, **kwargs)
+
+
+def test_phase4_timezone_conversion_token_health_and_secret_redaction():
+    utc_dt = parse_scheduled_datetime("Sun, Nov 29, 2026, 07:19 AM", None, "Asia/Kolkata")
+    assert utc_dt is not None
+    assert utc_dt.year == 2026 and utc_dt.month == 11 and utc_dt.day == 29
+    assert utc_dt.hour == 1 and utc_dt.minute == 49
+    assert parse_scheduled_datetime("Unscheduled", None, "Asia/Kolkata") is None
+
+    now = dt.datetime.now(dt.timezone.utc)
+    assert compute_token_health(now - dt.timedelta(minutes=5), "connected") == "Expired"
+    assert compute_token_health(now + dt.timedelta(days=2), "connected") == "Expiring Soon"
+    assert compute_token_health(now + dt.timedelta(days=30), "connected") == "Active"
+
+    with patch("app.services.publishing_service.settings.META_APP_SECRET", "meta-super-secret-xyz"):
+        dirty = "Upstream error ?access_token=EAA_SENSITIVE_TOKEN_123 Authorization: Bearer tok999 secret=meta-super-secret-xyz"
+        clean = sanitize_social_error(dirty, ["EAA_SENSITIVE_TOKEN_123"])
+        assert "EAA_SENSITIVE_TOKEN_123" not in clean
+        assert "meta-super-secret-xyz" not in clean
+        assert "tok999" not in clean
+        assert "[REDACTED]" in clean
+
+
+def test_phase4_oauth_pkce_state_callback_and_meta_page_capture():
+    ctx = _ctx()
+    stored_states = {}
+    stored_accounts = {}
+
+    class _OAuthCursor:
+        def __init__(self):
+            self.last_sql = ""
+            self.last_params = ()
+
+        def execute(self, sql, params=None):
+            self.last_sql = sql
+            self.last_params = params or ()
+            if "INSERT INTO public.oauth_states" in sql:
+                stored_states[params[0]] = {
+                    "state": params[0],
+                    "startup_id": params[1],
+                    "user_id": params[2],
+                    "platform": params[3],
+                    "action": params[4],
+                    "code_verifier": params[5],
+                    "redirect_after": params[6],
+                    "expires_at": params[7],
+                }
+            elif "INSERT INTO public.social_accounts" in sql:
+                stored_accounts[(params[1], params[2])] = {
+                    "id": params[0],
+                    "startup_id": params[1],
+                    "platform": params[2],
+                    "account_name": params[3],
+                    "account_handle": params[4],
+                    "external_account_id": params[5],
+                    "connection_status": "connected",
+                    "token_health": "Active",
+                    "followers_count": params[6],
+                    "access_token_encrypted": params[7],
+                    "refresh_token_encrypted": params[8],
+                    "token_expires_at": params[9],
+                    "scopes": json.loads(params[10]),
+                    "metadata": json.loads(params[11]),
+                }
+
+        def fetchone(self):
+            if "DELETE FROM public.oauth_states" in self.last_sql:
+                return stored_states.pop(self.last_params[0], None)
+            return None
+
+    @contextmanager
+    def fake_cursor(commit=False):
+        yield _OAuthCursor()
+
+    async def x_handler(method, url, **kwargs):
+        if "oauth2/token" in url:
+            assert kwargs.get("headers", {}).get("Authorization", "").startswith("Basic ")
+            assert kwargs.get("data", {}).get("code_verifier")
+            return httpx.Response(
+                200,
+                json={
+                    "access_token": "x-live-access-tok",
+                    "refresh_token": "x-live-refresh-tok",
+                    "expires_in": 7200,
+                    "scope": "tweet.read tweet.write offline.access",
+                },
+            )
+        return httpx.Response(
+            200,
+            json={
+                "data": {
+                    "id": "998877",
+                    "name": "DesiQo Brand",
+                    "username": "desiqo_live",
+                    "public_metrics": {"followers_count": 1420},
+                }
+            },
+        )
+
+    with patch("app.api.deps.verify_neon_auth_token", return_value=ctx.user), patch(
+        "app.api.deps.ensure_user_provisioned", return_value=ctx
+    ), patch("app.core.config.settings.X_CLIENT_ID", "x-cid-123"), patch(
+        "app.core.config.settings.X_CLIENT_SECRET", "x-csec-456"
+    ), patch(
+        "app.api.v1.endpoints.social.get_db_cursor", fake_cursor
+    ), patch(
+        "app.api.v1.endpoints.social.write_audit_log"
+    ), patch(
+        "app.api.v1.endpoints.social.httpx.AsyncClient",
+        side_effect=lambda **kw: _FakeAsyncClient(x_handler, **kw),
+    ):
+        auth_res = client.post(
+            "/api/v1/social/oauth/twitter/authorize",
+            headers={"Authorization": "Bearer dummy"},
+            json={"action": "connect", "redirectAfter": "/dashboard?section=social-accounts"},
+        )
+        assert auth_res.status_code == 200
+        auth_url = auth_res.json()["authorizationUrl"]
+        assert "code_challenge_method=S256" in auth_url
+        state_val = list(stored_states.keys())[0]
+
+        cb_res = client.get(
+            f"/api/v1/social/oauth/twitter/callback?code=authcode99&state={state_val}",
+            follow_redirects=False,
+        )
+        assert cb_res.status_code == 307
+        assert "oauth=success&platform=twitter" in cb_res.headers["location"]
+
+        saved = stored_accounts[(ctx.startup_id, "twitter")]
+        assert saved["account_handle"] == "@desiqo_live"
+        assert saved["followers_count"] == 1420
+        assert decrypt_secret(saved["access_token_encrypted"]) == "x-live-access-tok"
+        assert decrypt_secret(saved["refresh_token_encrypted"]) == "x-live-refresh-tok"
+
+        # Replaying consumed CSRF state fails cleanly
+        replay = client.get(
+            f"/api/v1/social/oauth/twitter/callback?code=authcode99&state={state_val}",
+            follow_redirects=False,
+        )
+        assert "oauth=error" in replay.headers["location"]
+        assert "invalid_state" in replay.headers["location"]
+
+
+def test_phase4_live_publish_adapters_idempotency_and_failures():
+    ctx = _ctx()
+    post_state = {
+        "id": "post-p4-1",
+        "startup_id": ctx.startup_id,
+        "title": "Diwali Live Launch",
+        "platform": "instagram",
+        "status": "approved",
+        "caption": "Celebrate lights and craft.",
+        "scheduled_for": "Nov 29, 2026, 09:00 AM",
+        "image_url": "https://cdn.example.com/diwali.png",
+        "storage_key": None,
+        "hashtags": ["#Diwali", "#DesiQo"],
+        "campaign": "Festive",
+        "post_version": "V1",
+        "external_post_id": None,
+        "external_post_url": None,
+        "publish_error": None,
+        "publish_attempts": 0,
+    }
+    acct_state = {
+        "id": f"soc-{ctx.startup_id}-instagram",
+        "startup_id": ctx.startup_id,
+        "platform": "instagram",
+        "connection_status": "connected",
+        "token_health": "Active",
+        "access_token_encrypted": encrypt_secret("ig-live-access-secret"),
+        "refresh_token_encrypted": encrypt_secret("ig-live-refresh-secret"),
+        "token_expires_at": dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=10),
+        "metadata": {"ig_user_id": "17841400001"},
+        "published_count": 0,
+    }
+    jobs = {}
+    upstream_calls = []
+
+    class _PubCursor:
+        def __init__(self):
+            self.last_sql = ""
+            self.last_params = ()
+
+        def execute(self, sql, params=None):
+            self.last_sql = sql
+            self.last_params = params or ()
+            if "INSERT INTO public.publish_jobs" in sql:
+                jobs[params[0]] = {
+                    "id": params[0],
+                    "post_id": params[1],
+                    "startup_id": params[2],
+                    "platform": params[3],
+                    "trigger_source": params[4],
+                    "status": "running",
+                    "retry_count": params[6],
+                }
+            elif "UPDATE public.desiqo_posts" in sql and "status = 'published'" in sql:
+                post_state["status"] = "published"
+                post_state["external_post_id"] = params[0]
+                post_state["external_post_url"] = params[1]
+                post_state["publish_error"] = None
+                post_state["publish_attempts"] += 1
+            elif "UPDATE public.desiqo_posts" in sql and "status = 'failed'" in sql:
+                post_state["status"] = "failed"
+                post_state["publish_error"] = params[0]
+                post_state["publish_attempts"] += 1
+            elif "UPDATE public.publish_jobs" in sql and "status = 'succeeded'" in sql:
+                jobs[params[4]].update(
+                    {
+                        "status": "succeeded",
+                        "external_post_id": params[0],
+                        "external_post_url": params[1],
+                        "http_status": 200,
+                        "latency_ms": params[2],
+                    }
+                )
+            elif "UPDATE public.publish_jobs" in sql and "status = 'failed'" in sql:
+                jobs[params[4]].update(
+                    {
+                        "status": "failed",
+                        "http_status": params[0],
+                        "latency_ms": params[1],
+                        "next_retry_at": params[2],
+                        "error_message": params[3],
+                    }
+                )
+
+        def fetchone(self):
+            s = self.last_sql
+            if "FROM public.desiqo_posts" in s:
+                return dict(post_state)
+            if "FROM public.startups" in s:
+                return {"status": "Active"}
+            if "FROM public.platform_settings" in s:
+                return {"global_publishing_active": True, "platform_channels_active": {"instagram": True}}
+            if "FROM public.startup_settings" in s:
+                return {"agents_state": {"publishing-scheduling": True}}
+            if "FROM public.social_accounts" in s:
+                return dict(acct_state)
+            if "UPDATE public.desiqo_posts" in s:
+                return dict(post_state)
+            if "UPDATE public.publish_jobs" in s:
+                return dict(jobs[self.last_params[4]])
+            return None
+
+    @contextmanager
+    def fake_cursor(commit=False):
+        yield _PubCursor()
+
+    async def ig_handler(method, url, **kwargs):
+        upstream_calls.append((method, url))
+        if url.endswith("/media"):
+            return httpx.Response(200, json={"id": "ig-container-55"})
+        if url.endswith("/media_publish"):
+            return httpx.Response(200, json={"id": "ig-media-777"})
+        return httpx.Response(200, json={"permalink": "https://www.instagram.com/p/LIVE777/"})
+
+    with patch("app.api.deps.verify_neon_auth_token", return_value=ctx.user), patch(
+        "app.api.deps.ensure_user_provisioned", return_value=ctx
+    ), patch("app.core.config.settings.META_APP_ID", "meta-app-1"), patch(
+        "app.core.config.settings.META_APP_SECRET", "meta-sec-1"
+    ), patch(
+        "app.services.publishing_service.get_db_cursor", fake_cursor
+    ), patch(
+        "app.services.publishing_service.write_audit_log"
+    ), patch(
+        "app.services.publishing_service.httpx.AsyncClient",
+        side_effect=lambda **kw: _FakeAsyncClient(ig_handler, **kw),
+    ):
+        res = client.post(
+            "/api/v1/posts/post-p4-1/publish",
+            headers={"Authorization": "Bearer dummy"},
+        )
+        assert res.status_code == 200
+        body = res.json()
+        assert body["ok"] is True
+        assert body["published"] is True
+        assert body["externalPostId"] == "ig-media-777"
+        assert body["externalPostUrl"] == "https://www.instagram.com/p/LIVE777/"
+        assert len(upstream_calls) == 3
+
+        # Idempotent second call must NOT hit Instagram Graph API again
+        res2 = client.post(
+            "/api/v1/posts/post-p4-1/publish",
+            headers={"Authorization": "Bearer dummy"},
+        )
+        assert res2.status_code == 200
+        assert res2.json()["alreadyPublished"] is True
+        assert len(upstream_calls) == 3
+
+    # Rate limit (429) handling on LinkedIn
+    post_state["status"] = "scheduled"
+    post_state["platform"] = "linkedin"
+    post_state["external_post_id"] = None
+    acct_state["platform"] = "linkedin"
+    acct_state["metadata"] = {"author_urn": "urn:li:person:abc"}
+
+    async def li_429_handler(method, url, **kwargs):
+        return httpx.Response(429, json={"message": "Throttle limit hit with Bearer ig-live-access-secret"})
+
+    with patch("app.api.deps.verify_neon_auth_token", return_value=ctx.user), patch(
+        "app.api.deps.ensure_user_provisioned", return_value=ctx
+    ), patch("app.core.config.settings.LINKEDIN_CLIENT_ID", "li-cid-1"), patch(
+        "app.core.config.settings.LINKEDIN_CLIENT_SECRET", "li-sec-1"
+    ), patch(
+        "app.services.publishing_service.get_db_cursor", fake_cursor
+    ), patch(
+        "app.services.publishing_service.write_audit_log"
+    ), patch(
+        "app.services.publishing_service.httpx.AsyncClient",
+        side_effect=lambda **kw: _FakeAsyncClient(li_429_handler, **kw),
+    ):
+        r429 = client.post(
+            "/api/v1/posts/post-p4-1/publish",
+            headers={"Authorization": "Bearer dummy"},
+        )
+        assert r429.status_code == 429
+        assert "ig-live-access-secret" not in r429.json()["detail"]
+        assert post_state["status"] == "failed"
+
+
+def test_phase4_rbac_controls_and_dispatch_due_auth():
+    member_ctx = _ctx(role="startup_member", user_id="55555555-5555-4555-8555-555555555555")
+    with patch("app.api.deps.verify_neon_auth_token", return_value=member_ctx.user), patch(
+        "app.api.deps.ensure_user_provisioned", return_value=member_ctx
+    ):
+        assert (
+            client.post(
+                "/api/v1/social/accounts/instagram/sync",
+                headers={"Authorization": "Bearer dummy"},
+            ).status_code
+            == 403
+        )
+        assert (
+            client.post(
+                "/api/v1/social/dispatch-due",
+                headers={"Authorization": "Bearer dummy"},
+            ).status_code
+            == 403
+        )
+
+    assert client.post("/api/v1/social/dispatch-due").status_code == 401
+    assert client.get("/api/v1/social/publish-jobs").status_code == 401
+
+    with patch("app.core.config.settings.PUBLISH_CRON_SECRET", "cron-super-secret"), patch(
+        "app.api.v1.endpoints.social.dispatch_due_scheduled_posts",
+        return_value={"processed": 1, "succeeded": 1, "failed": 0, "skippedSetup": 0, "results": []},
+    ):
+        cron_res = client.post(
+            "/api/v1/social/dispatch-due",
+            headers={"X-Cron-Secret": "cron-super-secret"},
+        )
+        assert cron_res.status_code == 200
+        assert cron_res.json()["succeeded"] == 1
+
+
+def test_phase4_auto_refresh_twitter_facebook_and_admin_pause():
+    ctx = _ctx()
+    post_state = {
+        "id": "post-p4-tw",
+        "startup_id": ctx.startup_id,
+        "title": "X Launch",
+        "platform": "twitter",
+        "status": "scheduled",
+        "caption": "Hello world from DesiQo!",
+        "scheduled_for": "Nov 29, 2026, 09:00 AM",
+        "image_url": None,
+        "storage_key": None,
+        "hashtags": ["#Launch"],
+        "campaign": "Launch",
+        "post_version": "V1",
+        "external_post_id": None,
+        "external_post_url": None,
+        "publish_error": None,
+        "publish_attempts": 0,
+    }
+    # Expired access token + valid refresh token -> triggers automatic refresh!
+    acct_state = {
+        "id": f"soc-{ctx.startup_id}-twitter",
+        "startup_id": ctx.startup_id,
+        "platform": "twitter",
+        "connection_status": "connected",
+        "token_health": "Active",
+        "access_token_encrypted": encrypt_secret("expired-x-tok"),
+        "refresh_token_encrypted": encrypt_secret("valid-x-refresh"),
+        "token_expires_at": dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=5),
+        "metadata": {"x_user_id": "112233"},
+        "published_count": 0,
+    }
+    global_paused = {"flag": False}
+
+    class _TwCursor:
+        def __init__(self):
+            self.last_sql = ""
+            self.last_params = ()
+
+        def execute(self, sql, params=None):
+            self.last_sql = sql
+            self.last_params = params or ()
+            if "UPDATE public.social_accounts" in sql and "access_token_encrypted" in sql:
+                acct_state["access_token_encrypted"] = params[0]
+                acct_state["refresh_token_encrypted"] = params[1]
+                acct_state["token_expires_at"] = params[2]
+            elif "UPDATE public.desiqo_posts" in sql and "status = 'published'" in sql:
+                post_state["status"] = "published"
+                post_state["external_post_id"] = params[0]
+                post_state["external_post_url"] = params[1]
+
+        def fetchone(self):
+            s = self.last_sql
+            if "FROM public.desiqo_posts" in s:
+                return dict(post_state)
+            if "FROM public.startups" in s:
+                return {"status": "Active"}
+            if "FROM public.platform_settings" in s:
+                return {
+                    "global_publishing_active": not global_paused["flag"],
+                    "platform_channels_active": {"twitter": True},
+                }
+            if "FROM public.startup_settings" in s:
+                return {"agents_state": {"publishing-scheduling": True}}
+            if "FROM public.social_accounts" in s or "UPDATE public.social_accounts" in s:
+                return dict(acct_state)
+            if "UPDATE public.desiqo_posts" in s:
+                return dict(post_state)
+            if "UPDATE public.publish_jobs" in s:
+                return {"id": "job-tw-1", "post_id": post_state["id"], "startup_id": ctx.startup_id, "platform": "twitter", "status": "succeeded"}
+            return None
+
+    @contextmanager
+    def fake_cursor(commit=False):
+        yield _TwCursor()
+
+    async def tw_handler(method, url, **kwargs):
+        if "oauth2/token" in url:
+            return httpx.Response(
+                200,
+                json={"access_token": "fresh-x-access", "refresh_token": "fresh-x-refresh", "expires_in": 7200},
+            )
+        assert kwargs.get("headers", {}).get("Authorization") == "Bearer fresh-x-access"
+        return httpx.Response(200, json={"data": {"id": "1888999000"}})
+
+    with patch("app.api.deps.verify_neon_auth_token", return_value=ctx.user), patch(
+        "app.api.deps.ensure_user_provisioned", return_value=ctx
+    ), patch("app.core.config.settings.X_CLIENT_ID", "x-cid"), patch(
+        "app.core.config.settings.X_CLIENT_SECRET", "x-csec"
+    ), patch(
+        "app.services.publishing_service.get_db_cursor", fake_cursor
+    ), patch(
+        "app.services.publishing_service.write_audit_log"
+    ), patch(
+        "app.services.publishing_service.httpx.AsyncClient",
+        side_effect=lambda **kw: _FakeAsyncClient(tw_handler, **kw),
+    ):
+        res = client.post(
+            "/api/v1/posts/post-p4-tw/publish",
+            headers={"Authorization": "Bearer dummy"},
+        )
+        assert res.status_code == 200
+        assert res.json()["published"] is True
+        assert res.json()["externalPostId"] == "1888999000"
+        assert decrypt_secret(acct_state["access_token_encrypted"]) == "fresh-x-access"
+
+        # Now verify global publishing circuit breaker blocks new publish with 403
+        post_state["status"] = "approved"
+        post_state["external_post_id"] = None
+        global_paused["flag"] = True
+        paused_res = client.post(
+            "/api/v1/posts/post-p4-tw/publish",
+            headers={"Authorization": "Bearer dummy"},
+        )
+        assert paused_res.status_code == 403

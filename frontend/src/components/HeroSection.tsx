@@ -77,7 +77,7 @@ export default function HeroSection() {
     <motion.section
       ref={sectionRef}
       style={{ backgroundColor }}
-      className="relative min-h-screen w-full overflow-hidden bg-tech-grid pt-[160px] md:pt-[170px] pb-6 flex flex-col justify-between"
+      className="relative min-h-dvh w-full overflow-hidden bg-tech-grid pt-24 sm:pt-28 md:pt-32 lg:pt-[148px] pb-6 flex flex-col justify-between"
     >
       {/* Precision Ambient Radial Glows */}
       <motion.div
@@ -104,15 +104,15 @@ export default function HeroSection() {
       </div>
 
       {/* Hero Content: Left-aligned content + Right-side hero showcase image */}
-      <div className="relative z-20 max-w-7xl mx-auto px-6 md:px-12 w-full grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-8 items-center">
+      <div className="relative z-20 max-w-7xl mx-auto px-4 sm:px-6 md:px-10 lg:px-12 w-full grid grid-cols-1 lg:grid-cols-12 gap-8 sm:gap-10 lg:gap-8 items-center">
         {/* Left Column: Heading, Subtitle & CTAs */}
-        <div className="lg:col-span-6 xl:col-span-5 text-left">
+        <div className="lg:col-span-6 xl:col-span-5 text-left min-w-0">
           {/* Exact Typography Header - 4th Box Alignment */}
           <h1
-            className="text-[44px] sm:text-[54px] md:text-[60px] font-extrabold text-[#221d18] tracking-[-1.5px] leading-[1.08] md:leading-[60px]"
+            className="text-[34px] sm:text-[48px] md:text-[54px] lg:text-[52px] xl:text-[60px] font-extrabold text-[#221d18] leading-[1.08] xl:leading-[60px]"
             style={{
               fontWeight: 800,
-              letterSpacing: "-1.5px",
+              letterSpacing: "-0.03em",
             }}
           >
             One platform.

@@ -58,3 +58,8 @@ Thumbs.db
 
 # TypeScript
 *.tsbuildinfo
+
+# Local configuration & AI agent instructions
+GEMINI.md
+
+.neon

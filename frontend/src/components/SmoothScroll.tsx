@@ -27,7 +27,23 @@ export default function SmoothScroll({ children }: { children: React.ReactNode }
     gsap.ticker.add(ticker);
     gsap.ticker.lagSmoothing(0);
 
+    // Automatically recalculate scroll limit whenever content height updates
+    const resizeObserver = new ResizeObserver(() => {
+      lenis.resize();
+      ScrollTrigger.refresh();
+    });
+    if (document.body) {
+      resizeObserver.observe(document.body);
+    }
+
+    const timeoutId = setTimeout(() => {
+      lenis.resize();
+      ScrollTrigger.refresh();
+    }, 600);
+
     return () => {
+      clearTimeout(timeoutId);
+      resizeObserver.disconnect();
       gsap.ticker.remove(ticker);
       lenis.destroy();
     };
