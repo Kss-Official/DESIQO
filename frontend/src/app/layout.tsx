@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Plus_Jakarta_Sans, JetBrains_Mono } from "next/font/google";
+import { NeonProviders } from "@/components/providers/NeonProviders";
 import "./globals.css";
 
 const plusJakarta = Plus_Jakarta_Sans({
@@ -34,8 +35,8 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className={`${plusJakarta.variable} ${jetbrainsMono.variable}`}>
-      <body className="bg-[#E8D2B5] text-[#220709] font-sans antialiased selection:bg-[#590907] selection:text-[#FAF4EB] overflow-x-hidden min-h-screen">
-        {children}
+      <body className="bg-[#E8D2B5] text-[#220709] font-sans antialiased selection:bg-[#590907] selection:text-[#FAF4EB] overflow-x-clip min-h-screen">
+        <NeonProviders>{children}</NeonProviders>
       </body>
     </html>
   );

@@ -97,7 +97,7 @@ function SecurityCard3D({ pillar }: { pillar: SecurityPillar }) {
           translateZ: isHovered ? 15 : 0,
         }}
         transition={{ duration: 0.25, ease: "easeOut" }}
-        className="relative p-8 sm:p-10 rounded-3xl glass-panel-milled border border-[#590907]/15 hover:border-[#590907]/35 transition-all duration-300 space-y-5 group overflow-hidden shadow-lg hover:shadow-2xl hover:shadow-[#590907]/20 cursor-pointer"
+        className="relative p-5 sm:p-8 lg:p-10 rounded-3xl glass-panel-milled border border-[#590907]/15 hover:border-[#590907]/35 transition-all duration-300 space-y-4 sm:space-y-5 group overflow-hidden shadow-lg hover:shadow-2xl hover:shadow-[#590907]/20 cursor-pointer"
       >
         {/* Dynamic 3D Specular Light Glare that follows the cursor */}
         <div
@@ -120,7 +120,7 @@ function SecurityCard3D({ pillar }: { pillar: SecurityPillar }) {
 
         {/* 3D Floating Title */}
         <h3
-          className="text-2xl font-bold text-[#220709] tracking-tight group-hover:text-[#590907] transition-colors duration-200"
+          className="text-xl sm:text-2xl font-bold text-[#220709] tracking-tight group-hover:text-[#590907] transition-colors duration-200"
           style={{ transform: "translateZ(30px)" }}
         >
           {pillar.title}
@@ -146,7 +146,7 @@ function SecurityCard3D({ pillar }: { pillar: SecurityPillar }) {
 
 export default function SecuritySection() {
   return (
-    <section id="security" className="relative py-32 px-6 md:px-12 lg:px-16 bg-[#E8D2B5] border-t border-[#590907]/15 overflow-hidden">
+    <section id="security" className="relative py-16 sm:py-24 lg:py-32 px-4 sm:px-6 md:px-12 lg:px-16 bg-[#E8D2B5] border-t border-[#590907]/15 overflow-hidden">
       {/* Precision Ambient Glows */}
       <div className="absolute top-1/4 left-1/2 -translate-x-1/2 w-[750px] h-[750px] rounded-full bg-[radial-gradient(circle,_rgba(89,9,7,0.08)_0%,_transparent_70%)] blur-[150px] pointer-events-none" />
 
@@ -156,13 +156,13 @@ export default function SecuritySection() {
 
       <div className="max-w-7xl mx-auto relative z-10">
         <div>
-          <div className="mb-20 pb-8 border-b border-[#590907]/15">
-            <h2 className="text-4xl md:text-5xl lg:text-6xl font-black text-[#220709] tracking-[-0.03em]">
+          <div className="mb-10 sm:mb-16 lg:mb-20 pb-5 sm:pb-8 border-b border-[#590907]/15">
+            <h2 className="text-3xl sm:text-4xl md:text-5xl lg:text-6xl font-black text-[#220709] tracking-[-0.03em]">
               Enterprise Production Safeguards
             </h2>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-8">
             {securityPillars.map((pillar) => (
               <SecurityCard3D key={pillar.title} pillar={pillar} />
             ))}

@@ -31,10 +31,15 @@ div[data-nextjs-route-announcer] {
   visibility: hidden !important;
   pointer-events: none !important;
 }
+html {
+  overflow-x: clip;
+  scroll-behavior: smooth;
+}
+
 body {
   background-color: #E8D2B5;
   color: #220709;
-  overflow-x: hidden;
+  overflow-x: clip;
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -225,7 +230,7 @@ input:-webkit-autofill:active {
   left: 0;
   top: 0;
   bottom: 0;
-  width: 72px;
+  width: 36px;
   z-index: 20;
   pointer-events: none;
   background: linear-gradient(to right, #E8D2B5 20%, rgba(232, 210, 181, 0.8) 60%, transparent 100%);
@@ -240,7 +245,7 @@ input:-webkit-autofill:active {
   right: 0;
   top: 0;
   bottom: 0;
-  width: 72px;
+  width: 36px;
   z-index: 20;
   pointer-events: none;
   background: linear-gradient(to left, #E8D2B5 20%, rgba(232, 210, 181, 0.8) 60%, transparent 100%);
@@ -253,13 +258,31 @@ input:-webkit-autofill:active {
 @media (min-width: 640px) {
   .carousel-blur-edge-left,
   .carousel-blur-edge-right {
-    width: 110px;
+    width: 80px;
   }
 }
 
 @media (min-width: 1024px) {
   .carousel-blur-edge-left,
   .carousel-blur-edge-right {
-    width: 150px;
+    width: 135px;
+  }
+}
+
+@media print {
+  @page {
+    size: A4;
+    margin: 0;
+  }
+
+  html,
+  body {
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    padding: 10mm 12mm !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
   }
 }

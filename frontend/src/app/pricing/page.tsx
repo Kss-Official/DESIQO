@@ -149,11 +149,11 @@ export default function PricingPage() {
 
               {/* Monthly / Yearly Billing Toggle */}
               <div className="pt-4 flex items-center justify-center">
-                <div className="inline-flex items-center p-1.5 rounded-full bg-[#FAF4EB]/80 border border-[#590907]/20 shadow-inner backdrop-blur-md">
+                <div className="inline-flex items-center p-1 sm:p-1.5 rounded-full bg-[#FAF4EB]/80 border border-[#590907]/20 shadow-inner backdrop-blur-md max-w-full">
                   <button
                     type="button"
                     onClick={() => setIsYearly(false)}
-                    className={`px-5 py-2 rounded-full text-xs sm:text-sm font-bold transition-all duration-300 ${
+                    className={`px-3.5 sm:px-5 py-1.5 sm:py-2 rounded-full text-xs sm:text-sm font-bold whitespace-nowrap transition-all duration-300 ${
                       !isYearly
                         ? "bg-[#590907] text-[#FAF4EB] shadow-md"
                         : "text-[#590907]/70 hover:text-[#590907]"
@@ -164,7 +164,7 @@ export default function PricingPage() {
                   <button
                     type="button"
                     onClick={() => setIsYearly(true)}
-                    className={`px-5 py-2 rounded-full text-xs sm:text-sm font-bold transition-all duration-300 flex items-center gap-1.5 ${
+                    className={`px-3.5 sm:px-5 py-1.5 sm:py-2 rounded-full text-xs sm:text-sm font-bold whitespace-nowrap transition-all duration-300 flex items-center gap-1.5 ${
                       isYearly
                         ? "bg-[#590907] text-[#FAF4EB] shadow-md"
                         : "text-[#590907]/70 hover:text-[#590907]"
@@ -172,7 +172,7 @@ export default function PricingPage() {
                   >
                     <span>Yearly</span>
                     <span
-                      className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-bold uppercase tracking-wider ${
+                      className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-bold uppercase tracking-wider whitespace-nowrap ${
                         isYearly ? "bg-[#FAF4EB] text-[#590907]" : "bg-[#590907]/10 text-[#590907]"
                       }`}
                     >
@@ -184,23 +184,23 @@ export default function PricingPage() {
             </div>
 
             {/* 3 Pricing Cards Grid */}
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 items-stretch">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6 lg:gap-7 items-stretch">
               {plans.map((plan) => {
                 const price = isYearly ? plan.yearlyPrice : plan.monthlyPrice;
 
                 return (
                   <div
                     key={plan.name}
-                    className={`relative rounded-3xl p-8 sm:p-10 flex flex-col justify-between transition-all duration-300 ${
+                    className={`relative rounded-3xl p-6 sm:p-7 xl:p-9 flex flex-col justify-between transition-all duration-300 min-w-0 ${
                       plan.highlight
-                        ? "bg-gradient-to-br from-[#590907] via-[#3d0607] to-[#220405] text-[#FAF4EB] shadow-[0_20px_50px_-15px_rgba(89,9,7,0.4)] border border-[#590907]/40 transform lg:-translate-y-2"
+                        ? "bg-gradient-to-br from-[#590907] via-[#3d0607] to-[#220405] text-[#FAF4EB] shadow-[0_20px_50px_-15px_rgba(89,9,7,0.4)] border border-[#590907]/40 transform lg:-translate-y-2 md:col-span-2 lg:col-span-1"
                         : "bg-[#FAF4EB]/80 text-[#220709] border border-[#590907]/15 shadow-[0_10px_30px_-10px_rgba(89,9,7,0.08)] hover:shadow-[0_15px_35px_-10px_rgba(89,9,7,0.15)]"
                     }`}
                   >
                     {/* Top Content */}
                     <div>
                       <h2
-                        className={`text-2xl sm:text-3xl font-black tracking-tight ${
+                        className={`text-xl sm:text-2xl xl:text-3xl font-black tracking-tight ${
                           plan.highlight ? "text-[#FAF4EB]" : "text-[#590907]"
                         }`}
                       >
@@ -216,10 +216,10 @@ export default function PricingPage() {
                       </p>
 
                       {/* Price Display */}
-                      <div className="mt-6 mb-8 pb-6 border-b border-current/15">
-                        <div className="flex items-baseline gap-2">
+                      <div className="mt-5 mb-6 sm:mt-6 sm:mb-8 pb-5 sm:pb-6 border-b border-current/15">
+                        <div className="flex flex-wrap items-baseline gap-2">
                           <span
-                            className={`text-4xl sm:text-5xl font-black tracking-tight ${
+                            className={`text-3xl sm:text-4xl xl:text-5xl font-black tracking-tight ${
                               plan.highlight ? "text-white" : "text-[#590907]"
                             }`}
                           >
@@ -272,10 +272,10 @@ export default function PricingPage() {
                     </div>
 
                     {/* Bottom CTA Button */}
-                    <div className="pt-8 mt-8 border-t border-current/15">
+                    <div className="pt-6 sm:pt-8 mt-6 sm:mt-8 border-t border-current/15">
                       <a
                         href={plan.buttonLink}
-                        className={`w-full inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-full text-xs font-bold uppercase tracking-wider transition-all duration-300 shadow-md transform hover:-translate-y-0.5 ${
+                        className={`w-full inline-flex items-center justify-center gap-2 px-4 sm:px-6 py-3 sm:py-3.5 rounded-full text-[11px] sm:text-xs font-bold uppercase tracking-wider whitespace-nowrap transition-all duration-300 shadow-md transform hover:-translate-y-0.5 ${
                           plan.highlight
                             ? "bg-[#FAF4EB] text-[#590907] hover:bg-white hover:shadow-lg"
                             : "bg-[#590907] text-[#FAF4EB] hover:bg-[#3d0607]"

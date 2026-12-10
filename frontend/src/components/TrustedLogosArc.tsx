@@ -178,11 +178,11 @@ export default function TrustedLogosArc() {
   };
 
   const renderCardSet = (ref?: React.RefObject<HTMLDivElement | null>) => (
-    <div ref={ref} className="flex items-center gap-8 md:gap-12 shrink-0">
+    <div ref={ref} className="flex items-center gap-5 sm:gap-8 md:gap-12 shrink-0">
       {platformIntegrations.map((item, i) => (
         <div
           key={`${item.name}-${i}`}
-          className="flex flex-col items-center justify-center min-w-[170px] md:min-w-[200px] py-4 px-6 rounded-2xl glass-panel-milled border border-[#590907]/15 hover:border-[#590907]/40 transition-all duration-300 group shadow-md hover:shadow-lg select-none"
+          className="flex flex-col items-center justify-center min-w-[148px] sm:min-w-[175px] md:min-w-[200px] py-3.5 sm:py-4 px-4 sm:px-6 rounded-2xl glass-panel-milled border border-[#590907]/15 hover:border-[#590907]/40 transition-all duration-300 group shadow-md hover:shadow-lg select-none"
         >
           <div className="w-10 h-10 flex items-center justify-center text-[#590907] group-hover:text-[#7A0E12] group-hover:scale-110 transition-all duration-300 mb-2 pointer-events-none">
             {item.logo}
@@ -196,7 +196,7 @@ export default function TrustedLogosArc() {
   );
 
   return (
-    <section id="platforms" className="relative py-32 px-6 md:px-12 lg:px-16 bg-[#E8D2B5] border-t border-[#590907]/15 overflow-hidden">
+    <section id="platforms" className="relative py-16 sm:py-24 lg:py-32 px-4 sm:px-6 md:px-12 lg:px-16 bg-[#E8D2B5] border-t border-[#590907]/15 overflow-hidden">
       {/* Curved glowing horizon arc */}
       <div className="absolute bottom-0 left-1/2 -translate-x-1/2 w-[110%] max-w-[1400px] h-[340px] pointer-events-none">
         <div className="w-full h-full rounded-[100%] border-t border-[#590907]/30 bg-gradient-to-b from-[#590907]/10 via-[#E8D2B5]/40 to-transparent blur-[1px]" />
@@ -204,7 +204,7 @@ export default function TrustedLogosArc() {
       </div>
 
       <div className="max-w-7xl mx-auto text-center relative z-10">
-        <h2 className="text-3xl md:text-5xl font-black text-[#220709] tracking-tight">
+        <h2 className="text-2xl sm:text-3xl md:text-5xl font-black text-[#220709] tracking-tight">
           Supported Publishing Platforms & Ecosystem
         </h2>
         <p className="mt-4 text-[#484c42] text-sm md:text-base max-w-2xl mx-auto font-normal">
@@ -214,20 +214,20 @@ export default function TrustedLogosArc() {
 
         {/* Interactive Momentum Marquee with Drag & Flick */}
         <div
-          className="mt-16 relative overflow-hidden py-6 cursor-grab active:cursor-grabbing select-none touch-pan-y"
+          className="mt-10 sm:mt-16 relative overflow-hidden py-6 cursor-grab active:cursor-grabbing select-none touch-pan-y"
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
           onPointerCancel={handlePointerUp}
         >
           {/* Edge gradient masks */}
-          <div className="absolute top-0 bottom-0 left-0 w-24 md:w-48 bg-gradient-to-r from-[#E8D2B5] to-transparent z-20 pointer-events-none" />
-          <div className="absolute top-0 bottom-0 right-0 w-24 md:w-48 bg-gradient-to-l from-[#E8D2B5] to-transparent z-20 pointer-events-none" />
+          <div className="absolute top-0 bottom-0 left-0 w-10 sm:w-24 md:w-44 bg-gradient-to-r from-[#E8D2B5] to-transparent z-20 pointer-events-none" />
+          <div className="absolute top-0 bottom-0 right-0 w-10 sm:w-24 md:w-44 bg-gradient-to-l from-[#E8D2B5] to-transparent z-20 pointer-events-none" />
 
           {/* Marquee track with momentum physics */}
           <div
             ref={trackRef}
-            className="flex items-center gap-8 md:gap-12 w-max will-change-transform"
+            className="flex items-center gap-5 sm:gap-8 md:gap-12 w-max will-change-transform"
             style={{ transform: "translate3d(0, 0, 0)" }}
           >
             {renderCardSet(firstSetRef)}

@@ -240,22 +240,22 @@ export default function ServicesSection() {
     <section
       id="agents"
       ref={targetRef}
-      className="relative h-[240vh] bg-[#E8D2B5] border-t border-[#590907]/15 scroll-mt-24"
+      className="relative h-[210dvh] sm:h-[230dvh] md:h-[240dvh] bg-[#E8D2B5] border-t border-[#590907]/15 scroll-mt-24"
     >
-      <div className="sticky top-0 h-screen flex flex-col justify-center overflow-hidden px-6 md:px-12 lg:px-16 pt-24 md:pt-28 pb-8 md:pb-12">
+      <div className="sticky top-0 h-dvh flex flex-col justify-center overflow-hidden px-4 sm:px-6 md:px-12 lg:px-16 pt-20 sm:pt-24 md:pt-28 pb-6 sm:pb-8 md:pb-12">
         {/* Precision Ambient Glow */}
         <div className="absolute top-1/2 left-0 w-[600px] h-[600px] rounded-full bg-[radial-gradient(circle,_rgba(89,9,7,0.08)_0%,_transparent_70%)] blur-[120px] pointer-events-none" />
 
         <div className="max-w-7xl mx-auto w-full relative z-10 flex flex-col items-center">
           {/* Section Header */}
-          <div className="w-full mb-6 md:mb-10 pb-4 border-b border-[#590907]/15 flex items-end justify-between">
-            <h2 className="text-3xl sm:text-4xl md:text-5xl lg:text-6xl font-black text-[#220709] tracking-[-0.03em]">
+          <div className="w-full mb-5 sm:mb-6 md:mb-10 pb-3 sm:pb-4 border-b border-[#590907]/15 flex items-end justify-between">
+            <h2 className="text-2xl sm:text-4xl md:text-5xl lg:text-6xl font-black text-[#220709] tracking-[-0.03em]">
               The 7-Agent Architecture
             </h2>
           </div>
 
           {/* 3D Circular Carousel Stage */}
-          <div className="w-full relative overflow-hidden flex flex-col items-center justify-center py-6 [perspective:1400px] [perspective-origin:50%_50%] select-none min-h-[380px] sm:min-h-[420px]">
+          <div className="w-full relative overflow-hidden flex flex-col items-center justify-center py-4 sm:py-6 [perspective:1400px] [perspective-origin:50%_50%] select-none min-h-[340px] sm:min-h-[420px]">
             {/* Left Edge Blur Overlay: hidden at start, fades in smoothly on scroll */}
             <motion.div
               style={{ opacity: leftBlurOpacity }}
@@ -289,7 +289,7 @@ export default function ServicesSection() {
                       backfaceVisibility: "hidden",
                       WebkitBackfaceVisibility: "hidden",
                     }}
-                    className="w-[240px] sm:w-[260px] h-[260px] sm:h-[280px] rounded-3xl glass-panel-milled border border-[#590907]/15 hover:border-[#590907]/40 hover:bg-white/75 text-[#220709] shadow-[0_12px_32px_rgba(89,9,7,0.12)] p-5 flex flex-col justify-between transition-all duration-300 hover:scale-[1.03] cursor-pointer group select-none"
+                    className="w-[240px] sm:w-[260px] h-[260px] sm:h-[280px] rounded-3xl glass-panel-milled border border-[#590907]/15 hover:border-[#590907]/40 hover:bg-white/75 text-[#220709] shadow-[0_12px_32px_rgba(89,9,7,0.12)] p-4 sm:p-5 flex flex-col justify-between overflow-hidden transition-all duration-300 hover:scale-[1.03] cursor-pointer group select-none"
                   >
                     <div>
                       {/* Card Title & Role */}

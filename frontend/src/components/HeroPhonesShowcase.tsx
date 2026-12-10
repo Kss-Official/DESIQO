@@ -30,7 +30,7 @@ const CARDS: CardConfig[] = [
     delay: 0,
     floatY: [-6, 6, -6],
     floatRotate: [-0.6, 0.4, -0.6],
-    left: "-2.4%",
+    left: "0%",
     top: "19.0%",
     width: "28.0%",
   },
@@ -86,7 +86,7 @@ const CARDS: CardConfig[] = [
     delay: 0.3,
     floatY: [-6, 6, -6],
     floatRotate: [0.5, -0.5, 0.5],
-    left: "74.1%",
+    left: "72.4%",
     top: "25.0%",
     width: "27.6%",
   },
@@ -198,7 +198,7 @@ export default function HeroPhonesShowcase() {
                 alt={card.name}
                 fill
                 priority
-                sizes="(max-width: 768px) 100vw, (max-width: 1200px) 35vw, 400px"
+                sizes="(max-width: 640px) 32vw, (max-width: 1024px) 28vw, 340px"
                 className="object-contain"
               />
             </div>

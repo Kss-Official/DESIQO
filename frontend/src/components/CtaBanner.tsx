@@ -6,9 +6,9 @@ import { ArrowRight, Terminal } from "lucide-react";
 
 export default function CtaBanner() {
   return (
-    <section id="contact" className="relative py-12 md:py-16 px-6 md:px-12 lg:px-16 bg-[#E8D2B5] overflow-hidden">
+    <section id="contact" className="relative py-10 sm:py-12 md:py-16 px-4 sm:px-6 md:px-12 lg:px-16 bg-[#E8D2B5] overflow-hidden">
       <div className="max-w-7xl mx-auto">
-        <div className="relative rounded-3xl p-8 sm:p-10 md:p-12 lg:p-14 overflow-hidden border border-[#590907]/30 bg-gradient-to-br from-[#590907] via-[#3d0607] to-[#220405] shadow-[0_20px_50px_-15px_rgba(89,9,7,0.35)]">
+        <div className="relative rounded-3xl p-5 sm:p-8 md:p-12 lg:p-14 overflow-hidden border border-[#590907]/30 bg-gradient-to-br from-[#590907] via-[#3d0607] to-[#220405] shadow-[0_20px_50px_-15px_rgba(89,9,7,0.35)]">
           {/* Sweeping diagonal aurora light wave */}
           <div className="absolute -top-32 -right-32 w-[550px] h-[550px] rounded-full bg-[radial-gradient(circle,_rgba(232,210,181,0.25)_0%,_transparent_75%)] blur-[100px] pointer-events-none" />
           <div className="absolute -bottom-28 -left-28 w-[450px] h-[450px] rounded-full bg-[radial-gradient(circle,_rgba(255,255,255,0.15)_0%,_transparent_70%)] blur-[90px] pointer-events-none" />

@@ -50,7 +50,7 @@ export default function Footer() {
   return (
     <footer
       id="footer"
-      className="relative z-20 bg-gradient-to-b from-[#E8D2B5] via-[#E8D2B5] to-[#DFCAAD] text-[#590907] border-t border-[#590907]/20 pt-16 md:pt-20 pb-12 px-6 md:px-12 lg:px-16 overflow-hidden select-none cursor-default"
+      className="relative z-20 bg-gradient-to-b from-[#E8D2B5] via-[#E8D2B5] to-[#DFCAAD] text-[#590907] border-t border-[#590907]/20 pt-12 sm:pt-16 md:pt-20 pb-10 px-4 sm:px-6 md:px-12 lg:px-16 overflow-hidden select-none cursor-default"
     >
       {/* Ambient background light glows */}
       <div className="absolute top-0 right-1/4 w-[500px] h-[300px] bg-[#590907]/[0.04] rounded-full blur-[120px] pointer-events-none" />
@@ -99,7 +99,7 @@ export default function Footer() {
 
         {/* Bottom Legal & Copyright Bar - completely non-clickable */}
         <div className="pt-8 border-t border-[#590907]/15 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[#590907]/75 font-mono font-medium">
-          <p>© {currentYear} DESIQO by Kalpanaaa Software Solutions. All rights reserved.</p>
+          <p className="text-center sm:text-left">© {currentYear} DESIQO by Kalpanaaa Software Solutions. All rights reserved.</p>
 
           <div className="flex items-center gap-6">
             <span>Privacy Policy</span>

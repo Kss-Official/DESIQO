@@ -1,0 +1,25 @@
+from fastapi import APIRouter, Depends, Response
+from app.api.deps import require_startup_context
+from app.services.tenancy_service import ServerAuthContext
+
+router = APIRouter()
+
+
+@router.get("/me")
+def get_me(
+    response: Response,
+    ctx: ServerAuthContext = Depends(require_startup_context),
+):
+    response.headers["Cache-Control"] = "no-store"
+    return {
+        "user": {
+            "id": ctx.user.id,
+            "email": ctx.user.email,
+            "name": ctx.user.name,
+        },
+        "sessionId": ctx.user.session_id,
+        "role": ctx.role,
+        "isPlatformAdmin": ctx.is_platform_admin,
+        "startupId": ctx.startup_id,
+        "memberRole": ctx.member_role,
+    }
