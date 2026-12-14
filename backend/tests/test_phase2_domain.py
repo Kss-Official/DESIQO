@@ -70,6 +70,12 @@ def test_customer_setup_required_for_unconfigured_ai_and_oauth():
     ctx = _customer_ctx()
     with patch("app.api.deps.verify_neon_auth_token", return_value=ctx.user), patch(
         "app.api.deps.ensure_user_provisioned", return_value=ctx
+    ), patch("app.core.config.settings.META_APP_ID", ""), patch(
+        "app.core.config.settings.META_APP_SECRET", ""
+    ), patch("app.core.config.settings.LINKEDIN_CLIENT_ID", ""), patch(
+        "app.core.config.settings.LINKEDIN_CLIENT_SECRET", ""
+    ), patch("app.core.config.settings.GEMINI_API_KEY", ""), patch(
+        "app.core.config.settings.OPENAI_API_KEY", ""
     ):
         social_res = client.get(
             "/api/v1/social/accounts",
