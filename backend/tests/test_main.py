@@ -87,16 +87,18 @@ def test_cors_auth_endpoint_allowed_origin():
 
 def test_cors_disallowed_origin_rejected():
     disallowed_origin = "https://untrusted.example.com"
-    preflight = client.options(
-        "/api/v1/health",
-        headers={
-            "Origin": disallowed_origin,
-            "Access-Control-Request-Method": "GET",
-        },
-    )
-    assert preflight.status_code == 400
-    assert "access-control-allow-origin" not in preflight.headers
+    for path in ("/api/v1/health", "/api/v1/auth/me"):
+        preflight = client.options(
+            path,
+            headers={
+                "Origin": disallowed_origin,
+                "Access-Control-Request-Method": "GET",
+            },
+        )
+        assert preflight.status_code == 400
+        assert "access-control-allow-origin" not in preflight.headers
 
-    response = client.get("/api/v1/health", headers={"Origin": disallowed_origin})
-    assert response.status_code == 200
-    assert "access-control-allow-origin" not in response.headers
+        response = client.get(path, headers={"Origin": disallowed_origin})
+        expected_status = 200 if path.endswith("/health") else 401
+        assert response.status_code == expected_status
+        assert "access-control-allow-origin" not in response.headers
