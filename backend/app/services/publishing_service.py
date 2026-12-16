@@ -250,12 +250,31 @@ def _extract_upstream_error(res: httpx.Response, active_secrets: Iterable[str]) 
     return sanitize_social_error(detail, active_secrets)
 
 
+def _is_upstream_auth_error(platform: str, res: httpx.Response) -> bool:
+    if res.status_code in (401, 403):
+        return True
+    if platform in ("facebook", "instagram"):
+        try:
+            err = (res.json() or {}).get("error")
+        except Exception:
+            err = None
+        if isinstance(err, dict):
+            code = err.get("code")
+            subcode = err.get("error_subcode")
+            err_type = str(err.get("type") or "")
+            if code in (102, 190):
+                return True
+            if err_type == "OAuthException" and subcode in (458, 459, 460, 463, 464, 467, 490):
+                return True
+    return False
+
+
 def _raise_upstream_publish_error(
     platform: str, res: httpx.Response, active_secrets: Iterable[str]
 ) -> None:
     label = PLATFORM_DISPLAY_NAMES.get(platform, platform.title())
     safe_detail = _extract_upstream_error(res, active_secrets)
-    if res.status_code in (401, 403):
+    if _is_upstream_auth_error(platform, res):
         raise SocialPublishError(
             502,
             f"{label} OAuth authorization rejected (token expired or permissions revoked). {safe_detail}".strip(),
@@ -547,7 +566,19 @@ async def _publish_facebook(
 ) -> tuple[str, str, Dict[str, Any]]:
     meta = account_row.get("metadata") if isinstance(account_row.get("metadata"), dict) else {}
     page_token = decrypt_secret(meta.get("page_access_token_encrypted")) or access_token
-    target_id = str(meta.get("page_id") or account_row.get("external_account_id") or "me")
+    target_id = str(meta.get("page_id") or "").strip()
+    if not target_id:
+        raise SocialPublishError(
+            400,
+            "Facebook Page ID missing. Reconnect your Facebook Page in Social Media Accounts.",
+            error_code="missing_facebook_page_id",
+        )
+    if not page_token:
+        raise SocialPublishError(
+            401,
+            "Facebook Page access token missing. Reconnect your Facebook Page in Social Media Accounts.",
+            error_code="oauth_unauthorized",
+        )
     message = format_post_copy(post.get("caption") or post.get("title") or "", post.get("hashtags"))
     image_url = _resolve_post_image_url(post)
     active_secrets = [access_token, page_token]
@@ -560,7 +591,7 @@ async def _publish_facebook(
     else:
         res = await client.post(
             f"https://graph.facebook.com/v20.0/{target_id}/feed",
-            data={"message": message, "access_token": page_token},
+            data={"message": message, "published": "true", "access_token": page_token},
         )
     if res.status_code >= 400:
         _raise_upstream_publish_error("facebook", res, active_secrets)
@@ -569,7 +600,7 @@ async def _publish_facebook(
     if not ext_id:
         raise SocialPublishError(502, "Facebook API did not return a published post ID.", error_code="missing_external_id")
     ext_url = f"https://www.facebook.com/{ext_id.replace('_', '/posts/')}"
-    return ext_id, ext_url, {"targetId": target_id, "usedPhoto": bool(image_url)}
+    return ext_id, ext_url, {"targetId": target_id, "pageName": meta.get("page_name"), "usedPhoto": bool(image_url)}
 
 
 async def _publish_instagram(

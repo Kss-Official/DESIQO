@@ -529,3 +529,216 @@ def test_phase4_auto_refresh_twitter_facebook_and_admin_pause():
             headers={"Authorization": "Bearer dummy"},
         )
         assert paused_res.status_code == 403
+
+
+def test_phase4_facebook_create_and_publish_and_expired_oauth_handling():
+    assert client.post("/api/v1/social/facebook/posts", json={"caption": "Hi"}).status_code == 401
+
+    ctx = _ctx()
+    stored_posts = {}
+    stored_jobs = {}
+    acct_state = {
+        "id": f"soc-{ctx.startup_id}-facebook",
+        "startup_id": ctx.startup_id,
+        "platform": "facebook",
+        "connection_status": "connected",
+        "token_health": "Active",
+        "access_token_encrypted": encrypt_secret("fb-user-secret-123"),
+        "refresh_token_encrypted": None,
+        "token_expires_at": dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=30),
+        "metadata": {
+            "page_id": "1525656243961888",
+            "page_name": "DesiQo",
+            "page_access_token_encrypted": encrypt_secret("fb-page-secret-999"),
+        },
+        "published_count": 0,
+    }
+
+    class _FbCursor:
+        def __init__(self):
+            self.last_sql = ""
+            self.last_params = ()
+
+        def execute(self, sql, params=None):
+            self.last_sql = sql
+            self.last_params = params or ()
+            if "INSERT INTO public.desiqo_posts" in sql:
+                pid = params[0]
+                stored_posts[pid] = {
+                    "id": pid,
+                    "startup_id": params[1],
+                    "title": params[2],
+                    "platform": params[3],
+                    "status": params[4],
+                    "caption": params[5],
+                    "scheduled_for": params[6],
+                    "scheduled_at": params[7],
+                    "timezone": params[8],
+                    "image_url": params[9],
+                    "storage_key": params[10],
+                    "ai_generation_id": params[11],
+                    "hashtags": json.loads(params[12]),
+                    "metadata": json.loads(params[13]),
+                    "campaign": params[14],
+                    "post_version": params[15],
+                    "external_post_id": None,
+                    "external_post_url": None,
+                    "publish_error": None,
+                    "publish_attempts": 0,
+                }
+            elif "INSERT INTO public.publish_jobs" in sql:
+                jid = params[0]
+                stored_jobs[jid] = {
+                    "id": jid,
+                    "post_id": params[1],
+                    "startup_id": params[2],
+                    "platform": params[3],
+                    "trigger_source": params[4],
+                    "status": "running",
+                    "retry_count": params[6],
+                }
+            elif "UPDATE public.desiqo_posts" in sql and "status = 'published'" in sql:
+                pid = params[3]
+                stored_posts[pid]["status"] = "published"
+                stored_posts[pid]["external_post_id"] = params[0]
+                stored_posts[pid]["external_post_url"] = params[1]
+                stored_posts[pid]["publish_error"] = None
+                stored_posts[pid]["publish_attempts"] += 1
+            elif "UPDATE public.desiqo_posts" in sql and "status = 'failed'" in sql:
+                pid = params[2]
+                stored_posts[pid]["status"] = "failed"
+                stored_posts[pid]["publish_error"] = params[0]
+                stored_posts[pid]["publish_attempts"] += 1
+            elif "UPDATE public.social_accounts" in sql and "connection_status = 'expired'" in sql:
+                acct_state["connection_status"] = "expired"
+                acct_state["token_health"] = "Expired"
+                acct_state["last_error"] = params[0]
+            elif "UPDATE public.publish_jobs" in sql and "status = 'succeeded'" in sql:
+                jid = params[4]
+                stored_jobs[jid].update(
+                    status="succeeded",
+                    external_post_id=params[0],
+                    external_post_url=params[1],
+                    http_status=200,
+                    latency_ms=params[2],
+                )
+            elif "UPDATE public.publish_jobs" in sql and "status = 'failed'" in sql:
+                jid = params[4]
+                stored_jobs[jid].update(
+                    status="failed",
+                    http_status=params[0],
+                    latency_ms=params[1],
+                    error_message=params[3],
+                )
+
+        def fetchone(self):
+            s = self.last_sql
+            if "SELECT startup_id FROM public.desiqo_posts" in s:
+                row = stored_posts.get(self.last_params[0])
+                return {"startup_id": row["startup_id"]} if row else None
+            if "INSERT INTO public.desiqo_posts" in s:
+                return dict(stored_posts[self.last_params[0]])
+            if "SELECT * FROM public.desiqo_posts" in s:
+                row = stored_posts.get(self.last_params[0])
+                return dict(row) if row else None
+            if "FROM public.startups" in s:
+                return {"status": "Active"}
+            if "FROM public.platform_settings" in s:
+                return {"global_publishing_active": True, "platform_channels_active": {"facebook": True}}
+            if "FROM public.startup_settings" in s:
+                return {"agents_state": {"publishing-scheduling": True}}
+            if "FROM public.social_accounts" in s:
+                return dict(acct_state)
+            if "UPDATE public.desiqo_posts" in s:
+                return dict(stored_posts[self.last_params[-2]])
+            if "UPDATE public.publish_jobs" in s:
+                return dict(stored_jobs[self.last_params[-1]])
+            return None
+
+    @contextmanager
+    def fake_cursor(commit=False):
+        yield _FbCursor()
+
+    async def fb_success_handler(method, url, **kwargs):
+        assert method == "POST"
+        assert url == "https://graph.facebook.com/v20.0/1525656243961888/feed"
+        assert kwargs["data"]["access_token"] == "fb-page-secret-999"
+        assert "#DesiQo" in kwargs["data"]["message"]
+        return httpx.Response(200, json={"id": "1525656243961888_987654321"})
+
+    async def fb_expired_handler(method, url, **kwargs):
+        return httpx.Response(
+            400,
+            json={
+                "error": {
+                    "message": "Error validating access token fb-page-secret-999: Session has expired.",
+                    "type": "OAuthException",
+                    "code": 190,
+                    "error_subcode": 463,
+                }
+            },
+        )
+
+    with patch("app.api.deps.verify_neon_auth_token", return_value=ctx.user), patch(
+        "app.api.deps.ensure_user_provisioned", return_value=ctx
+    ), patch("app.core.config.settings.META_APP_ID", "meta-app-1"), patch(
+        "app.core.config.settings.META_APP_SECRET", "meta-sec-1"
+    ), patch("app.api.v1.endpoints.posts.get_db_cursor", fake_cursor), patch(
+        "app.api.v1.endpoints.posts.write_audit_log"
+    ), patch("app.services.publishing_service.get_db_cursor", fake_cursor), patch(
+        "app.services.publishing_service.write_audit_log"
+    ), patch(
+        "app.services.publishing_service.httpx.AsyncClient",
+        side_effect=lambda **kw: _FakeAsyncClient(fb_success_handler, **kw),
+    ):
+        # Reject cross-tenant storageKey
+        bad_key_res = client.post(
+            "/api/v1/social/facebook/posts",
+            headers={"Authorization": "Bearer dummy"},
+            json={"caption": "Hi", "storageKey": "DSQ-STARTUP-OTHER/file.png"},
+        )
+        assert bad_key_res.status_code == 403
+
+        res = client.post(
+            "/api/v1/social/facebook/posts",
+            headers={"Authorization": "Bearer dummy"},
+            json={
+                "title": "DesiQo FB Launch",
+                "caption": "Launching live Facebook publishing.",
+                "hashtags": ["DesiQo"],
+            },
+        )
+        assert res.status_code == 200
+        body = res.json()
+        assert body["published"] is True
+        assert body["platform"] == "facebook"
+        assert body["externalPostId"] == "1525656243961888_987654321"
+        assert body["job"]["status"] == "succeeded"
+        assert "fb-page-secret-999" not in json.dumps(body)
+        assert "fb-user-secret-123" not in json.dumps(body)
+
+    # Verify Graph API 400 OAuthException code 190 marks account expired & records failed job
+    with patch("app.api.deps.verify_neon_auth_token", return_value=ctx.user), patch(
+        "app.api.deps.ensure_user_provisioned", return_value=ctx
+    ), patch("app.core.config.settings.META_APP_ID", "meta-app-1"), patch(
+        "app.core.config.settings.META_APP_SECRET", "meta-sec-1"
+    ), patch("app.api.v1.endpoints.posts.get_db_cursor", fake_cursor), patch(
+        "app.api.v1.endpoints.posts.write_audit_log"
+    ), patch("app.services.publishing_service.get_db_cursor", fake_cursor), patch(
+        "app.services.publishing_service.write_audit_log"
+    ), patch(
+        "app.services.publishing_service.httpx.AsyncClient",
+        side_effect=lambda **kw: _FakeAsyncClient(fb_expired_handler, **kw),
+    ):
+        err_res = client.post(
+            "/api/v1/social/facebook/posts",
+            headers={"Authorization": "Bearer dummy"},
+            json={"title": "Expired Token Test", "caption": "Should fail safely."},
+        )
+        assert err_res.status_code == 502
+        assert "fb-page-secret-999" not in err_res.text
+        assert acct_state["connection_status"] == "expired"
+        assert acct_state["token_health"] == "Expired"
+        failed_jobs = [j for j in stored_jobs.values() if j["status"] == "failed"]
+        assert len(failed_jobs) == 1
+        assert failed_jobs[0]["http_status"] == 400

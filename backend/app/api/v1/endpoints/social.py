@@ -19,10 +19,12 @@ from app.services.publishing_service import (
     build_token_request_kwargs,
     compute_token_health,
     dispatch_due_scheduled_posts,
+    execute_post_publish,
     refresh_social_account_token,
     sanitize_social_error,
     sync_social_account_metrics,
 )
+from app.api.v1.endpoints.posts import create_or_update_post_record
 from app.services.tenancy_service import ServerAuthContext, write_audit_log
 
 router = APIRouter()
@@ -564,6 +566,46 @@ async def sync_social_account(
         "message": sync_res.get("message") or "Could not sync account.",
         "account": _serialize_account(norm, row),
     }
+
+
+@router.post("/facebook/posts")
+async def create_and_publish_facebook_post(
+    response: Response,
+    body: Dict[str, Any] = Body(...),
+    ctx: ServerAuthContext = Depends(require_startup_context),
+):
+    """
+    Creates a Facebook post record in desiqo_posts and dispatches it to the
+    connected Meta Facebook Page via Graph API, tracking status in publish_jobs.
+    """
+    response.headers["Cache-Control"] = "no-store"
+    caption = str(body.get("caption") or "").strip()
+    title = str(body.get("title") or "").strip()
+    if not caption and not title:
+        raise HTTPException(
+            status_code=400,
+            detail="caption or title is required to publish a Facebook post.",
+        )
+
+    post_payload = {
+        **body,
+        "title": title or caption[:60],
+        "caption": caption or title,
+        "status": "approved",
+    }
+    saved = create_or_update_post_record(
+        post_payload,
+        ctx,
+        forced_platform="facebook",
+    )
+    return await execute_post_publish(
+        post_id=saved["id"],
+        startup_id=ctx.startup_id,
+        trigger_source="manual",
+        actor_user_id=ctx.user.id,
+        actor_role=ctx.role,
+        raise_on_error=True,
+    )
 
 
 @router.get("/publish-jobs")
