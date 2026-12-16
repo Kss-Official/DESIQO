@@ -94,13 +94,13 @@ def list_posts(
     return {"posts": [serialize_post(r) for r in rows]}
 
 
-@router.post("")
-def upsert_post(
-    response: Response,
-    body: Dict[str, Any] = Body(...),
-    ctx: ServerAuthContext = Depends(require_startup_context),
-):
-    response.headers["Cache-Control"] = "no-store"
+def create_or_update_post_record(
+    body: Dict[str, Any],
+    ctx: ServerAuthContext,
+    *,
+    forced_platform: str | None = None,
+) -> Dict[str, Any]:
+    """Validates ownership and inserts or updates a post row in public.desiqo_posts."""
     raw_id = body.get("id")
     post_id = (
         raw_id.strip()
@@ -109,7 +109,7 @@ def upsert_post(
     )
     startup_id = ctx.startup_id
     title = str(body.get("title") or "Untitled Campaign Post").strip()
-    platform = str(body.get("platform") or "instagram").strip().lower()
+    platform = (forced_platform or str(body.get("platform") or "instagram")).strip().lower()
     post_status = str(body.get("status") or "pending").strip().lower()
     if post_status not in VALID_POST_STATUSES:
         post_status = "pending"
@@ -216,7 +216,17 @@ def upsert_post(
         target_id=saved["id"] if saved else post_id,
         metadata={"platform": platform, "status": post_status, "title": title},
     )
+    return saved
 
+
+@router.post("")
+def upsert_post(
+    response: Response,
+    body: Dict[str, Any] = Body(...),
+    ctx: ServerAuthContext = Depends(require_startup_context),
+):
+    response.headers["Cache-Control"] = "no-store"
+    saved = create_or_update_post_record(body, ctx)
     return {"ok": True, "post": serialize_post(saved)}
 
 

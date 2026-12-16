@@ -60,7 +60,10 @@ def test_eddsa_jwt_verification_with_mocked_jwks():
     fake_client = SimpleNamespace(
         get_signing_key_from_jwt=lambda _tok: SimpleNamespace(key=public_key)
     )
-    with patch("app.core.security._get_jwk_client", return_value=fake_client):
+    with patch(
+        "app.core.config.settings.NEON_AUTH_BASE_URL",
+        "https://ep-muddy-cell-bi6nccqc.neonauth.c-5.ap-southeast-1.aws.neon.tech/neondb/auth",
+    ), patch("app.core.security._get_jwk_client", return_value=fake_client):
         verified = verify_neon_auth_token(token)
 
     assert verified.id == "11111111-1111-4111-8111-111111111111"
