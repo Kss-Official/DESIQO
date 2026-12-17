@@ -102,12 +102,24 @@ export default function Footer() {
         <div className="pt-8 border-t border-[#590907]/15 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[#590907]/75 font-mono font-medium">
           <p className="text-center sm:text-left">© {currentYear} DESIQO by Kalpanaaa Software Solutions. All rights reserved.</p>
 
-          <div className="flex items-center gap-6">
+          <div className="flex flex-wrap items-center justify-center gap-4 sm:gap-6">
             <Link
               href="/privacy-policy"
               className="hover:text-[#590907] underline-offset-4 hover:underline transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#590907]/40 rounded px-1 py-0.5"
             >
               Privacy Policy
+            </Link>
+            <Link
+              href="/terms-and-conditions"
+              className="hover:text-[#590907] underline-offset-4 hover:underline transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#590907]/40 rounded px-1 py-0.5"
+            >
+              Terms &amp; Conditions
+            </Link>
+            <Link
+              href="/data-deletion"
+              className="hover:text-[#590907] underline-offset-4 hover:underline transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#590907]/40 rounded px-1 py-0.5"
+            >
+              Data Deletion
             </Link>
           </div>
         </div>

@@ -1,9 +1,13 @@
 import json
 from typing import Any, Dict
-from fastapi import APIRouter, Body, Depends, Response
+from fastapi import APIRouter, Body, Depends, HTTPException, Response, status
 from app.api.deps import require_startup_context, require_startup_owner
 from app.db.session import get_db_cursor
-from app.services.tenancy_service import ServerAuthContext, write_audit_log
+from app.services.tenancy_service import (
+    ServerAuthContext,
+    delete_user_account_and_data,
+    write_audit_log,
+)
 
 router = APIRouter()
 
@@ -137,3 +141,34 @@ def update_startup_settings(
         metadata={"timezone": timezone},
     )
     return {"ok": True, "settings": _serialize_settings(saved)}
+
+
+@router.post("/account-deletion")
+def request_account_deletion(
+    response: Response,
+    body: Dict[str, Any] = Body(...),
+    ctx: ServerAuthContext = Depends(require_startup_context),
+):
+    """
+    Validates explicit user confirmation and executes permanent account,
+    workspace, encrypted social token, and media storage deletion.
+    """
+    response.headers["Cache-Control"] = "no-store"
+    acknowledged = bool(body.get("confirmAcknowledge"))
+    confirm_text = str(body.get("confirmText") or "").strip().upper()
+    if not acknowledged:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Please confirm that you understand account deletion is permanent.",
+        )
+    if confirm_text != "DELETE":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail='Type "DELETE" to confirm account deletion.',
+        )
+
+    reason = body.get("reason")
+    return delete_user_account_and_data(
+        ctx,
+        reason=str(reason).strip() if reason is not None else None,
+    )

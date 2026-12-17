@@ -1,9 +1,12 @@
+import hashlib
 import json
 import uuid
 from dataclasses import dataclass
-from typing import Any, Dict, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional
+from fastapi import HTTPException, status
 from app.core.security import VerifiedJwtUser, is_allowlisted_admin_email
 from app.db.session import get_db_cursor
+from app.services.storage_service import delete_object
 
 AuthRole = Literal["platform_admin", "startup_owner", "startup_member"]
 MemberRole = Literal["startup_owner", "startup_member"]
@@ -241,3 +244,192 @@ def write_audit_log(
             )
     except Exception as exc:
         print(f"[audit_logs write skipped] {exc}")
+
+
+def _collect_startup_storage_keys(cur, startup_id: str) -> List[str]:
+    keys: set[str] = set()
+    queries = (
+        "SELECT storage_key FROM public.desiqo_media_assets WHERE startup_id = %s AND storage_key IS NOT NULL",
+        "SELECT storage_key FROM public.desiqo_posts WHERE startup_id = %s AND storage_key IS NOT NULL",
+        "SELECT storage_key FROM public.ai_generations WHERE startup_id = %s AND storage_key IS NOT NULL",
+        "SELECT source_file_key FROM public.event_calendar_items WHERE startup_id = %s AND source_file_key IS NOT NULL",
+        """
+        SELECT company_logo_key, guidelines_file_key, event_calendar_file_key
+        FROM public.desiqo_profiles
+        WHERE startup_id = %s
+        """,
+    )
+    for sql in queries:
+        cur.execute(sql, (startup_id,))
+        for row in cur.fetchall() or []:
+            values = row.values() if isinstance(row, dict) else row
+            for val in values:
+                key = str(val or "").strip()
+                if key and key.startswith(f"{startup_id}/"):
+                    keys.add(key)
+    return sorted(keys)
+
+
+def delete_user_account_and_data(
+    ctx: ServerAuthContext,
+    *,
+    reason: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    Permanently disconnects social OAuth tokens, deletes user/workspace data in
+    PostgreSQL, removes uploaded storage objects, and logs a scrubbed audit entry.
+    """
+    if ctx.startup_id == "DSQ-STARTUP-0001":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Demo workspace DSQ-STARTUP-0001 cannot be deleted.",
+        )
+    if ctx.is_platform_admin:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Platform administrator accounts cannot be self-deleted.",
+        )
+
+    storage_keys: List[str] = []
+    deleted_counts: Dict[str, int] = {
+        "socialAccountsDisconnected": 0,
+        "postsDeleted": 0,
+        "mediaAssetsDeleted": 0,
+        "eventsDeleted": 0,
+        "aiGenerationsDeleted": 0,
+        "notificationsDeleted": 0,
+        "storageObjectsRemoved": 0,
+    }
+    delete_workspace = False
+
+    with get_db_cursor(commit=True) as cur:
+        cur.execute(
+            "SELECT id, is_demo FROM public.startups WHERE id = %s LIMIT 1",
+            (ctx.startup_id,),
+        )
+        startup_row = cur.fetchone()
+        if startup_row and startup_row.get("is_demo"):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Demo workspace cannot be deleted.",
+            )
+
+        cur.execute(
+            """
+            SELECT COUNT(*)::int AS cnt
+            FROM public.startup_members
+            WHERE startup_id = %s AND user_id <> %s::uuid AND status = 'Active'
+            """,
+            (ctx.startup_id, ctx.user.id),
+        )
+        other_members_row = cur.fetchone() or {}
+        other_members = int(other_members_row.get("cnt") or 0)
+        delete_workspace = bool(
+            startup_row and ctx.member_role == "startup_owner" and other_members == 0
+        )
+
+        if delete_workspace:
+            storage_keys = _collect_startup_storage_keys(cur, ctx.startup_id)
+
+            for key, table in (
+                ("socialAccountsDisconnected", "public.social_accounts"),
+                ("postsDeleted", "public.desiqo_posts"),
+                ("mediaAssetsDeleted", "public.desiqo_media_assets"),
+                ("eventsDeleted", "public.event_calendar_items"),
+                ("aiGenerationsDeleted", "public.ai_generations"),
+                ("notificationsDeleted", "public.desiqo_notifications"),
+            ):
+                cur.execute(f"SELECT COUNT(*)::int AS cnt FROM {table} WHERE startup_id = %s", (ctx.startup_id,))
+                cnt_row = cur.fetchone() or {}
+                deleted_counts[key] = int(cnt_row.get("cnt") or 0)
+
+            # Explicitly scrub encrypted OAuth credentials before cascading deletion.
+            cur.execute(
+                """
+                UPDATE public.social_accounts
+                SET
+                  connection_status = 'disconnected',
+                  access_token_encrypted = NULL,
+                  refresh_token_encrypted = NULL,
+                  token_expires_at = NULL,
+                  last_error = NULL,
+                  metadata = '{}'::jsonb,
+                  updated_at = NOW()
+                WHERE startup_id = %s
+                """,
+                (ctx.startup_id,),
+            )
+            cur.execute(
+                "DELETE FROM public.oauth_states WHERE startup_id = %s OR user_id = %s::uuid",
+                (ctx.startup_id, ctx.user.id),
+            )
+            cur.execute(
+                "DELETE FROM public.startups WHERE id = %s AND is_demo = FALSE RETURNING id",
+                (ctx.startup_id,),
+            )
+            if not cur.fetchone():
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Workspace not found or protected.",
+                )
+        else:
+            cur.execute(
+                "DELETE FROM public.oauth_states WHERE user_id = %s::uuid",
+                (ctx.user.id,),
+            )
+            cur.execute(
+                "DELETE FROM public.startup_members WHERE startup_id = %s AND user_id = %s::uuid",
+                (ctx.startup_id, ctx.user.id),
+            )
+
+        cur.execute(
+            "DELETE FROM public.user_roles WHERE user_id = %s::uuid",
+            (ctx.user.id,),
+        )
+        cur.execute(
+            """
+            UPDATE public.audit_logs
+            SET
+              actor_user_id = NULL,
+              metadata = COALESCE(metadata, '{}'::jsonb) - 'email' - 'handle' - 'ownerName'
+            WHERE actor_user_id = %s::uuid
+            """,
+            (ctx.user.id,),
+        )
+
+    removed_storage = 0
+    for key in storage_keys:
+        try:
+            delete_object(key)
+            removed_storage += 1
+        except Exception:
+            pass
+    deleted_counts["storageObjectsRemoved"] = removed_storage
+
+    redacted_subject = hashlib.sha256(ctx.user.id.encode("utf-8")).hexdigest()[:12]
+    safe_reason = str(reason or "").strip()[:160]
+    write_audit_log(
+        actor_user_id=None,
+        actor_role=ctx.role,
+        startup_id=None,
+        action="account.deleted",
+        target_type="user_account",
+        target_id=f"redacted-{redacted_subject}",
+        metadata={
+            "workspaceDeleted": delete_workspace,
+            "deletedCounts": deleted_counts,
+            **({"reason": safe_reason} if safe_reason else {}),
+        },
+    )
+
+    return {
+        "ok": True,
+        "deleted": True,
+        "workspaceDeleted": delete_workspace,
+        "summary": deleted_counts,
+        "message": (
+            "Your DESIQO account data, connected social tokens, and workspace records have been permanently deleted."
+            if delete_workspace
+            else "Your DESIQO membership and personal access records have been permanently deleted."
+        ),
+    }
