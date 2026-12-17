@@ -2,11 +2,10 @@
 
 import React, { useState, useEffect } from "react";
 import Image from "next/image";
-import PrivacyPolicyModal from "@/components/PrivacyPolicyModal";
+import Link from "next/link";
 
 export default function Footer() {
   const [currentYear, setCurrentYear] = useState<number>(2026);
-  const [privacyOpen, setPrivacyOpen] = useState(false);
 
   useEffect(() => {
     setCurrentYear(new Date().getFullYear());
@@ -104,21 +103,15 @@ export default function Footer() {
           <p className="text-center sm:text-left">© {currentYear} DESIQO by Kalpanaaa Software Solutions. All rights reserved.</p>
 
           <div className="flex items-center gap-6">
-            <button
-              type="button"
-              onClick={() => setPrivacyOpen(true)}
+            <Link
+              href="/privacy-policy"
               className="hover:text-[#590907] underline-offset-4 hover:underline transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#590907]/40 rounded px-1 py-0.5"
             >
               Privacy Policy
-            </button>
+            </Link>
           </div>
         </div>
       </div>
-
-      <PrivacyPolicyModal
-        open={privacyOpen}
-        onClose={() => setPrivacyOpen(false)}
-      />
     </footer>
   );
 }
