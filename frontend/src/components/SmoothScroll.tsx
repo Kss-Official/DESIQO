@@ -36,12 +36,23 @@ export default function SmoothScroll({ children }: { children: React.ReactNode }
       resizeObserver.observe(document.body);
     }
 
+    const handleScrollLock = (event: Event) => {
+      const locked = Boolean((event as CustomEvent<boolean>).detail);
+      if (locked) {
+        lenis.stop();
+      } else {
+        lenis.start();
+      }
+    };
+    window.addEventListener("desiqo:scroll-lock", handleScrollLock);
+
     const timeoutId = setTimeout(() => {
       lenis.resize();
       ScrollTrigger.refresh();
     }, 600);
 
     return () => {
+      window.removeEventListener("desiqo:scroll-lock", handleScrollLock);
       clearTimeout(timeoutId);
       resizeObserver.disconnect();
       gsap.ticker.remove(ticker);
