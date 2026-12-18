@@ -22,6 +22,13 @@ export const metadata: Metadata = {
   title: "Data Deletion Instructions | DesiQo",
   description:
     "How to request deletion of your DESIQO account, personal data, workspace assets, and connected social media tokens.",
+  openGraph: {
+    title: "Data Deletion Instructions | DesiQo",
+    description:
+      "How to request deletion of your DESIQO account, personal data, workspace assets, and connected social media tokens.",
+    url: "https://desi-qo-kss-project.vercel.app/data-deletion",
+    type: "website",
+  },
 };
 
 interface DeletionSection {
