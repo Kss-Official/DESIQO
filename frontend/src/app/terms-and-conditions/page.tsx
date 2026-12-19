@@ -1,17 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import {
-  ArrowLeft,
-  CheckCircle2,
-  FileText,
-  Globe,
-  Mail,
-  MapPin,
-  Scale,
-} from "lucide-react";
-import Navbar from "@/components/Navbar";
-import Footer from "@/components/Footer";
-import SmoothScroll from "@/components/SmoothScroll";
+import { FileText, Scale } from "lucide-react";
+import LegalPageLayout, {
+  LegalBulletList,
+  LegalContactCard,
+} from "@/components/LegalPageLayout";
 
 export const metadata: Metadata = {
   title: "Terms & Conditions | DesiQo",
@@ -314,7 +307,9 @@ const TERMS_SECTIONS: TermsSection[] = [
     title: "Account Suspension and Termination",
     blocks: [
       {
-        paragraphs: ["DESIQO reserves the right to suspend or terminate accounts if users:"],
+        paragraphs: [
+          "DESIQO reserves the right to suspend or terminate accounts if users:",
+        ],
         bullets: [
           "Violate these Terms & Conditions.",
           "Engage in fraudulent or illegal activities.",
@@ -398,259 +393,84 @@ const KEY_HIGHLIGHTS = [
  */
 export default function TermsAndConditionsPage() {
   return (
-    <SmoothScroll>
-      <main className="min-h-screen bg-[#E8D2B5] text-[#220709] relative selection:bg-[#590907] selection:text-[#FAF4EB] flex flex-col justify-between">
-        <Navbar />
-
-        <section className="relative pt-24 sm:pt-28 md:pt-32 pb-12 md:pb-16 px-4 sm:px-6 md:px-12 lg:px-16 overflow-hidden">
-          {/* Ambient Background Glows */}
-          <div className="absolute top-16 right-1/4 w-[520px] h-[520px] rounded-full bg-[radial-gradient(circle,_rgba(89,9,7,0.06)_0%,_transparent_70%)] blur-[120px] pointer-events-none" />
-          <div className="absolute top-1/2 left-8 w-[420px] h-[420px] rounded-full bg-[radial-gradient(circle,_rgba(250,244,235,0.8)_0%,_transparent_70%)] blur-[110px] pointer-events-none" />
-
-          <div className="max-w-7xl mx-auto relative z-10 space-y-6 sm:space-y-8">
-            {/* Top Utility Row */}
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <Link
-                href="/"
-                className="inline-flex items-center gap-2 text-xs font-mono font-semibold uppercase tracking-wider text-[#590907] hover:text-[#220709] transition-colors group"
-              >
-                <ArrowLeft
-                  size={14}
-                  className="transition-transform group-hover:-translate-x-1"
-                />
-                <span>Return to Home</span>
-              </Link>
-
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-[#590907]/20 bg-[#FAF6F0]/85 text-[#590907]">
-                <Scale size={13} />
-                <span className="text-[11px] font-mono font-semibold uppercase tracking-[0.16em]">
-                  DESIQO Legal &amp; Governance
-                </span>
-              </div>
-            </div>
-
-            {/* Hero & Summary Banner */}
-            <div className="rounded-3xl border border-[#590907]/15 bg-gradient-to-br from-[#FCF8F2] via-[#FAF3E8] to-[#F3E5D2] p-5 sm:p-7 md:p-8 shadow-[0_18px_45px_rgba(89,9,7,0.08)] grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-              <div className="lg:col-span-7 flex flex-col justify-center space-y-3">
-                <h1 className="text-3xl sm:text-4xl lg:text-5xl font-black text-[#590907] tracking-[-0.03em] leading-[1.06]">
-                  Terms &amp; Conditions
-                </h1>
-                <p className="text-sm sm:text-base font-bold text-[#4B0807]">
-                  Welcome to DESIQO.
-                </p>
-                <p className="text-xs sm:text-sm text-[#3A1A19]/90 leading-relaxed">
-                  DESIQO is a social media automation platform designed to help
-                  businesses and startups manage their social media activities,
-                  generate AI-powered content, schedule posts, and manage
-                  connected social media accounts from one platform.
-                </p>
-                <p className="text-xs sm:text-sm text-[#3A1A19]/90 leading-relaxed">
-                  By accessing or using our website, application, or services,
-                  you agree to comply with these Terms &amp; Conditions.
-                </p>
-              </div>
-
-              <div className="lg:col-span-5 rounded-2xl border border-[#590907]/15 bg-white/80 p-4 sm:p-5 flex flex-col justify-between gap-3">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-lg bg-[#590907] text-[#FAF4EB] flex items-center justify-center shrink-0">
-                    <FileText size={15} />
-                  </div>
-                  <div>
-                    <p className="text-[10px] font-mono uppercase tracking-[0.16em] text-[#590907]/70">
-                      Platform Terms Overview
-                    </p>
-                    <h2 className="text-sm font-bold text-[#4B0807]">
-                      Usage, Content &amp; Governance
-                    </h2>
-                  </div>
-                </div>
-
-                <ul className="space-y-2 text-xs text-[#3A1A19]/90">
-                  {KEY_HIGHLIGHTS.map((item) => (
-                    <li key={item} className="flex items-start gap-2">
-                      <CheckCircle2
-                        size={14}
-                        className="text-[#590907] shrink-0 mt-0.5"
-                      />
-                      <span>{item}</span>
-                    </li>
-                  ))}
-                </ul>
-
-                <div className="pt-2 border-t border-[#EADBCC] flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-[#590907]/80">
-                  <span>Governing Law: India</span>
-                  <Link
-                    href="/privacy-policy"
-                    className="font-semibold text-[#590907] hover:underline underline-offset-4"
-                  >
-                    Read Privacy Policy →
-                  </Link>
-                </div>
-              </div>
-            </div>
-
-            {/* Main Content Grid: Sticky Sidebar + Balanced 2-Column Terms Sections */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-              {/* Sticky Contents Navigation */}
-              <aside className="lg:col-span-3 lg:sticky lg:top-24 rounded-2xl border border-[#590907]/15 bg-[#FCF8F2]/90 p-4 sm:p-5 shadow-2xs">
-                <p className="text-[11px] font-mono font-bold uppercase tracking-[0.16em] text-[#590907] mb-3">
-                  Terms Sections
-                </p>
-                <nav
-                  aria-label="Terms and Conditions Sections"
-                  data-lenis-prevent
-                  className="lg:max-h-[calc(100vh-11rem)] lg:overflow-y-auto overscroll-contain pr-1"
-                >
-                  <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-1">
-                    {TERMS_SECTIONS.map((section) => (
-                      <li key={section.id}>
-                        <a
-                          href={`#${section.id}`}
-                          className="flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-xs font-medium text-[#4B0807]/85 hover:text-[#590907] hover:bg-[#E8D2B5]/55 transition-colors"
-                        >
-                          <span className="font-mono text-[10px] font-bold text-[#590907]/70 w-5 shrink-0">
-                            {section.number}
-                          </span>
-                          <span className="truncate">{section.title}</span>
-                        </a>
-                      </li>
-                    ))}
-                  </ul>
-                </nav>
-              </aside>
-
-              {/* Terms Section Cards */}
-              <div className="lg:col-span-9 grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5 items-stretch">
-                {TERMS_SECTIONS.map((section) => (
-                  <section
-                    key={section.id}
-                    id={section.id}
-                    className="scroll-mt-24 rounded-2xl border border-[#EADBCC] bg-[#FCF8F2]/95 p-5 sm:p-6 flex flex-col justify-between gap-3 shadow-2xs"
-                  >
-                    <div className="space-y-3">
-                      <div className="flex items-center gap-3">
-                        <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-[#E8D2B5] text-[#590907] font-mono text-xs font-bold shrink-0">
-                          {section.number}
-                        </span>
-                        <h2 className="text-base sm:text-lg font-bold text-[#4B0807]">
-                          {section.title}
-                        </h2>
-                      </div>
-
-                      {section.blocks.map((block, bIdx) => (
-                        <div key={bIdx} className="space-y-2.5">
-                          {block.paragraphs?.map((p) => (
-                            <p
-                              key={p}
-                              className="text-xs sm:text-sm leading-relaxed text-[#3A1A19]/90"
-                            >
-                              {p}
-                            </p>
-                          ))}
-
-                          {block.bullets && block.bullets.length > 0 && (
-                            <ul className="space-y-1.5 pl-1">
-                              {block.bullets.map((item) => (
-                                <li
-                                  key={item}
-                                  className="flex items-start gap-2.5 text-xs sm:text-sm leading-relaxed text-[#3A1A19]/90"
-                                >
-                                  <span
-                                    aria-hidden="true"
-                                    className="w-1.5 h-1.5 rounded-full bg-[#590907] mt-2 shrink-0"
-                                  />
-                                  <span>{item}</span>
-                                </li>
-                              ))}
-                            </ul>
-                          )}
-                        </div>
-                      ))}
-
-                      {section.isContact && (
-                        <div className="rounded-xl border border-[#EADBCC] bg-white/85 p-4 space-y-2.5 text-xs sm:text-sm text-[#3A1A19]">
-                          <div className="flex items-start gap-2.5">
-                            <span className="font-semibold text-[#4B0807] min-w-[68px]">
-                              Company:
-                            </span>
-                            <span className="font-bold text-[#590907]">
-                              DESIQO
-                            </span>
-                          </div>
-                          <div className="flex items-start gap-2.5">
-                            <Mail
-                              size={15}
-                              className="text-[#590907] shrink-0 mt-0.5"
-                            />
-                            <div className="min-w-0">
-                              <span className="font-semibold text-[#4B0807] mr-1.5">
-                                Email:
-                              </span>
-                              <a
-                                href="mailto:desiqokss26@gmail.com"
-                                className="text-[#590907] hover:underline underline-offset-4 break-all"
-                              >
-                                desiqokss26@gmail.com
-                              </a>
-                            </div>
-                          </div>
-                          <div className="flex items-start gap-2.5">
-                            <Globe
-                              size={15}
-                              className="text-[#590907] shrink-0 mt-0.5"
-                            />
-                            <div className="min-w-0">
-                              <span className="font-semibold text-[#4B0807] mr-1.5">
-                                Website:
-                              </span>
-                              <a
-                                href="https://desi-qo-kss-project.vercel.app/"
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="text-[#590907] hover:underline underline-offset-4 break-all"
-                              >
-                                https://desi-qo-kss-project.vercel.app/
-                              </a>
-                            </div>
-                          </div>
-                          <div className="flex items-start gap-2.5">
-                            <MapPin
-                              size={15}
-                              className="text-[#590907] shrink-0 mt-0.5"
-                            />
-                            <div className="min-w-0">
-                              <span className="font-semibold text-[#4B0807] mr-1.5">
-                                Address:
-                              </span>
-                              <span>
-                                819, 1st B Cross Road, Bengaluru East, Ka 560043
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-
-                    {section.hasPrivacyLink && (
-                      <div className="pt-2.5 border-t border-[#EADBCC]/80">
-                        <Link
-                          href="/privacy-policy"
-                          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#590907] hover:underline underline-offset-4"
-                        >
-                          <span>View DESIQO Privacy Policy</span>
-                          <span aria-hidden="true">→</span>
-                        </Link>
-                      </div>
-                    )}
-                  </section>
-                ))}
-              </div>
-            </div>
+    <LegalPageLayout
+      activePath="/terms-and-conditions"
+      eyebrowIcon={<Scale size={13} />}
+      title="Terms & Conditions"
+      welcomeLine="Welcome to DESIQO."
+      introParagraphs={[
+        "DESIQO is a social media automation platform designed to help businesses and startups manage their social media activities, generate AI-powered content, schedule posts, and manage connected social media accounts from one platform.",
+        "By accessing or using our website, application, or services, you agree to comply with these Terms & Conditions.",
+      ]}
+      summaryIcon={<FileText size={16} />}
+      summaryEyebrow="Platform Terms Overview"
+      summaryTitle="Usage, Content & Governance"
+      summaryItems={KEY_HIGHLIGHTS}
+      summaryFooter={
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span>Governing Law: India</span>
+          <Link
+            href="/privacy-policy"
+            className="font-semibold text-[#590907] hover:underline underline-offset-4"
+          >
+            Read Privacy Policy →
+          </Link>
+        </div>
+      }
+      tocTitle="Terms Sections"
+      tocItems={TERMS_SECTIONS.map(({ id, number, title }) => ({
+        id,
+        number,
+        title,
+      }))}
+    >
+      {TERMS_SECTIONS.map((section) => (
+        <section
+          key={section.id}
+          id={section.id}
+          className="scroll-mt-24 lg:scroll-mt-2 rounded-2xl border border-[#EADBCC] bg-[#FCF8F2]/95 hover:border-[#590907]/25 transition-colors p-5 sm:p-6 md:p-7 space-y-3.5 shadow-[0_2px_12px_rgba(89,9,7,0.03)]"
+        >
+          <div className="flex items-center gap-3 pb-2.5 border-b border-[#EADBCC]/80">
+            <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-[#E8D2B5] text-[#590907] font-mono text-xs font-bold shrink-0">
+              {section.number}
+            </span>
+            <h2 className="text-base sm:text-lg font-bold text-[#4B0807]">
+              {section.title}
+            </h2>
           </div>
-        </section>
 
-        <Footer />
-      </main>
-    </SmoothScroll>
+          {section.blocks.map((block, bIdx) => (
+            <div key={bIdx} className="space-y-2.5">
+              {block.paragraphs?.map((p) => (
+                <p
+                  key={p}
+                  className="text-xs sm:text-sm md:text-[15px] leading-relaxed text-[#3A1A19]/90"
+                >
+                  {p}
+                </p>
+              ))}
+
+              {block.bullets && block.bullets.length > 0 && (
+                <LegalBulletList items={block.bullets} />
+              )}
+            </div>
+          ))}
+
+          {section.isContact && <LegalContactCard />}
+
+          {section.hasPrivacyLink && (
+            <div className="pt-2.5 border-t border-[#EADBCC]/70">
+              <Link
+                href="/privacy-policy"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#590907] hover:underline underline-offset-4"
+              >
+                <span>View DESIQO Privacy Policy</span>
+                <span aria-hidden="true">→</span>
+              </Link>
+            </div>
+          )}
+        </section>
+      ))}
+    </LegalPageLayout>
   );
 }
