@@ -742,3 +742,195 @@ def test_phase4_facebook_create_and_publish_and_expired_oauth_handling():
         failed_jobs = [j for j in stored_jobs.values() if j["status"] == "failed"]
         assert len(failed_jobs) == 1
         assert failed_jobs[0]["http_status"] == 400
+
+
+def test_phase4_instagram_refresh_fb_exchange_and_oauth_state_validation():
+    ctx = _ctx()
+    stored_states = {}
+    acct_state = {
+        "id": f"soc-{ctx.startup_id}-instagram",
+        "startup_id": ctx.startup_id,
+        "platform": "instagram",
+        "account_name": "DesiQo IG",
+        "account_handle": "@desiqo_ig",
+        "external_account_id": "17841400099",
+        "connection_status": "connected",
+        "token_health": "Active",
+        "followers_count": 320,
+        "published_count": 2,
+        "access_token_encrypted": encrypt_secret("ig-short-tok-1"),
+        "refresh_token_encrypted": None,
+        "token_expires_at": dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=30),
+        "last_error": None,
+        "last_synced_at": dt.datetime.now(dt.timezone.utc),
+        "scopes": ["instagram_basic", "instagram_content_publish", "pages_show_list"],
+        "metadata": {"ig_user_id": "17841400099", "page_id": "1525656243961888", "page_name": "DesiQo"},
+    }
+    mode = {"refresh_ok": True}
+
+    class _IgCursor:
+        def __init__(self):
+            self.last_sql = ""
+            self.last_params = ()
+
+        def execute(self, sql, params=None):
+            self.last_sql = sql
+            self.last_params = params or ()
+            if "DELETE FROM public.oauth_states WHERE expires_at < NOW()" in sql:
+                now = dt.datetime.now(dt.timezone.utc)
+                for k in [k for k, v in stored_states.items() if v["expires_at"] < now]:
+                    stored_states.pop(k, None)
+            elif "INSERT INTO public.oauth_states" in sql:
+                stored_states[params[0]] = {
+                    "state": params[0],
+                    "startup_id": params[1],
+                    "user_id": params[2],
+                    "platform": params[3],
+                    "action": params[4],
+                    "code_verifier": params[5],
+                    "redirect_after": params[6],
+                    "expires_at": params[7],
+                }
+            elif "UPDATE public.social_accounts" in sql and "access_token_encrypted = %s" in sql:
+                acct_state["access_token_encrypted"] = params[0]
+                if params[1] is not None:
+                    acct_state["refresh_token_encrypted"] = params[1]
+                acct_state["token_expires_at"] = params[2]
+                acct_state["connection_status"] = "connected"
+                acct_state["token_health"] = "Active"
+                acct_state["last_error"] = None
+            elif "UPDATE public.social_accounts" in sql and "connection_status = 'expired'" in sql:
+                acct_state["connection_status"] = "expired"
+                acct_state["token_health"] = "Expired"
+                acct_state["last_error"] = params[0]
+            elif "INSERT INTO public.social_accounts" in sql:
+                acct_state["account_name"] = params[3]
+                acct_state["account_handle"] = params[4]
+                acct_state["external_account_id"] = params[5]
+                acct_state["followers_count"] = params[6]
+                acct_state["access_token_encrypted"] = params[7]
+                acct_state["token_expires_at"] = params[9]
+                acct_state["scopes"] = json.loads(params[10])
+                acct_state["metadata"].update(json.loads(params[11]))
+                acct_state["connection_status"] = "connected"
+                acct_state["token_health"] = "Active"
+
+        def fetchone(self):
+            s = self.last_sql
+            if "FROM public.social_accounts" in s or (
+                "UPDATE public.social_accounts" in s and "RETURNING *" in s
+            ):
+                return dict(acct_state)
+            if "DELETE FROM public.oauth_states WHERE state = %s" in s:
+                return stored_states.pop(self.last_params[0], None)
+            return None
+
+    @contextmanager
+    def fake_cursor(commit=False):
+        yield _IgCursor()
+
+    async def meta_handler(method, url, **kwargs):
+        if url == "https://graph.facebook.com/v20.0/oauth/access_token":
+            if method == "GET" and kwargs.get("params", {}).get("grant_type") == "fb_exchange_token":
+                if not mode["refresh_ok"]:
+                    return httpx.Response(400, json={"error": {"message": "Session expired", "code": 190}})
+                return httpx.Response(
+                    200,
+                    json={"access_token": "ig-long-lived-tok-60d", "token_type": "bearer", "expires_in": 5184000},
+                )
+            return httpx.Response(
+                200,
+                json={"access_token": "ig-short-from-code", "token_type": "bearer", "expires_in": 3600},
+            )
+        if url.startswith("https://graph.facebook.com/v20.0/me?"):
+            return httpx.Response(200, json={"id": "fb-user-1", "name": "DesiQo Owner"})
+        if url == "https://graph.facebook.com/v20.0/me/accounts":
+            return httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {
+                            "id": "1525656243961888",
+                            "name": "DesiQo",
+                            "access_token": "fb-page-tok-1",
+                            "instagram_business_account": {
+                                "id": "17841400099",
+                                "username": "desiqo_ig_live",
+                                "followers_count": 480,
+                            },
+                        }
+                    ]
+                },
+            )
+        return httpx.Response(404, json={})
+
+    with patch("app.api.deps.verify_neon_auth_token", return_value=ctx.user), patch(
+        "app.api.deps.ensure_user_provisioned", return_value=ctx
+    ), patch("app.core.config.settings.META_APP_ID", "meta-app-1"), patch(
+        "app.core.config.settings.META_APP_SECRET", "meta-sec-1"
+    ), patch("app.api.v1.endpoints.social.get_db_cursor", fake_cursor), patch(
+        "app.api.v1.endpoints.social.write_audit_log"
+    ), patch("app.services.publishing_service.get_db_cursor", fake_cursor), patch(
+        "app.services.publishing_service.write_audit_log"
+    ), patch(
+        "app.api.v1.endpoints.social.httpx.AsyncClient",
+        side_effect=lambda **kw: _FakeAsyncClient(meta_handler, **kw),
+    ), patch(
+        "app.services.publishing_service.httpx.AsyncClient",
+        side_effect=lambda **kw: _FakeAsyncClient(meta_handler, **kw),
+    ):
+        # 1. Server-side fb_exchange_token refresh succeeds in-place without OAuth redirect
+        ref_res = client.post(
+            "/api/v1/social/oauth/instagram/refresh",
+            headers={"Authorization": "Bearer dummy"},
+        )
+        assert ref_res.status_code == 200
+        ref_body = ref_res.json()
+        assert ref_body["ok"] is True
+        assert ref_body["refreshed"] is True
+        assert decrypt_secret(acct_state["access_token_encrypted"]) == "ig-long-lived-tok-60d"
+        assert len(stored_states) == 0
+
+        # 2. Missing state in callback is rejected cleanly
+        miss_res = client.get("/api/v1/social/oauth/instagram/callback?code=abc", follow_redirects=False)
+        assert miss_res.status_code == 307
+        assert "reason=missing_state" in miss_res.headers["location"]
+
+        # 3. Upstream error without state preserves sanitized upstream error reason
+        err_res = client.get("/api/v1/social/oauth/instagram/callback?error=access_denied", follow_redirects=False)
+        assert err_res.status_code == 307
+        assert "reason=access_denied" in err_res.headers["location"]
+
+        # 4. Expired Meta token falls back cleanly to Facebook Login OAuth with persisted state
+        mode["refresh_ok"] = False
+        reauth_res = client.post(
+            "/api/v1/social/oauth/instagram/refresh",
+            headers={"Authorization": "Bearer dummy"},
+        )
+        assert reauth_res.status_code == 200
+        reauth_body = reauth_res.json()
+        assert reauth_body["ok"] is False
+        assert reauth_body["reauthRequired"] is True
+        assert reauth_body["authorizationUrl"].startswith("https://www.facebook.com/v20.0/dialog/oauth?")
+        assert len(stored_states) == 1
+        state_val = list(stored_states.keys())[0]
+        assert f"state={state_val}" in reauth_body["authorizationUrl"]
+
+        # 5. Callback consumes state, upgrades token via fb_exchange_token, and rejects state replay
+        mode["refresh_ok"] = True
+        cb_res = client.get(
+            f"/api/v1/social/oauth/instagram/callback?code=meta-code-1&state={state_val}",
+            follow_redirects=False,
+        )
+        assert cb_res.status_code == 307
+        assert "oauth=success&platform=instagram" in cb_res.headers["location"]
+        assert decrypt_secret(acct_state["access_token_encrypted"]) == "ig-long-lived-tok-60d"
+        assert acct_state["account_handle"] == "@desiqo_ig_live"
+        assert len(stored_states) == 0
+
+        replay_res = client.get(
+            f"/api/v1/social/oauth/instagram/callback?code=meta-code-1&state={state_val}",
+            follow_redirects=False,
+        )
+        assert replay_res.status_code == 307
+        assert "reason=invalid_state" in replay_res.headers["location"]

@@ -2,6 +2,7 @@ import base64
 import datetime as dt
 import hashlib
 import json
+import re
 import secrets
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlencode
@@ -19,6 +20,7 @@ from app.services.publishing_service import (
     build_token_request_kwargs,
     compute_token_health,
     dispatch_due_scheduled_posts,
+    exchange_meta_long_lived_token,
     execute_post_publish,
     refresh_social_account_token,
     sanitize_social_error,
@@ -101,18 +103,24 @@ def _create_oauth_state_url(
         raise ValueError(f"Missing credentials: {', '.join(missing)}")
 
     cfg = SOCIAL_PLATFORM_CATALOG[platform]
+    safe_redirect = (
+        redirect_after
+        if redirect_after and redirect_after.startswith("/") and not redirect_after.startswith("//")
+        else "/dashboard?section=social-accounts"
+    )
     state = secrets.token_urlsafe(24)
     code_verifier = secrets.token_urlsafe(48) if platform == "twitter" else None
     expires_at = dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=10)
 
     with get_db_cursor(commit=True) as cur:
+        cur.execute("DELETE FROM public.oauth_states WHERE expires_at < NOW()")
         cur.execute(
             """
             INSERT INTO public.oauth_states (
               state, startup_id, user_id, platform, action, code_verifier, redirect_after, expires_at
             ) VALUES (%s, %s, %s::uuid, %s, %s, %s, %s, %s)
             """,
-            (state, startup_id, user_id, platform, action, code_verifier, redirect_after, expires_at),
+            (state, startup_id, user_id, platform, action, code_verifier, safe_redirect, expires_at),
         )
 
     params: Dict[str, str] = {
@@ -266,9 +274,14 @@ async def oauth_callback(
     if norm not in SOCIAL_PLATFORM_CATALOG:
         raise HTTPException(status_code=404, detail="Unsupported social platform")
 
+    state = (state or "").strip()
+    code = (code or "").strip()
+    error = (error or "").strip()
+
     fallback_redirect = f"{settings.FRONTEND_BASE_URL.rstrip('/')}/dashboard?section=social-accounts"
     if not state:
-        return RedirectResponse(f"{fallback_redirect}&oauth=error&platform={norm}&reason=missing_state")
+        reason = re.sub(r"[^a-zA-Z0-9_-]", "_", error)[:64] if error else "missing_state"
+        return RedirectResponse(f"{fallback_redirect}&oauth=error&platform={norm}&reason={reason or 'missing_state'}")
 
     with get_db_cursor(commit=True) as cur:
         cur.execute(
@@ -318,6 +331,13 @@ async def oauth_callback(
             expires_in = int(token_json.get("expires_in") or 3600)
             if not access_token:
                 raise RuntimeError("Missing access_token in OAuth response")
+
+            if norm in ("instagram", "facebook"):
+                access_token, long_expires = await exchange_meta_long_lived_token(
+                    client, cid, csec, access_token
+                )
+                if long_expires:
+                    expires_in = long_expires
 
             prof_res = await client.get(
                 cfg["profileUrl"],
@@ -474,39 +494,34 @@ async def refresh_oauth_token(
         )
         row = cur.fetchone()
 
-    if not row or not row.get("refresh_token_encrypted"):
-        auth_url = _create_oauth_state_url(
-            platform=norm,
-            startup_id=ctx.startup_id,
-            user_id=ctx.user.id,
-            action="refresh",
+    can_refresh_server_side = bool(
+        row
+        and (
+            row.get("refresh_token_encrypted")
+            or (norm in ("instagram", "facebook") and row.get("access_token_encrypted"))
         )
-        return {
-            "ok": False,
-            "configured": True,
-            "reauthRequired": True,
-            "platform": norm,
-            "authorizationUrl": auth_url,
-            "message": f"Redirect to {cfg['name']} authorization to renew access & refresh tokens.",
-        }
-
-    ref_result = await refresh_social_account_token(norm, ctx.startup_id, row)
-    if ref_result.get("ok"):
-        updated = ref_result.get("accountRow")
-        write_audit_log(
-            actor_user_id=ctx.user.id,
-            actor_role=ctx.role,
-            startup_id=ctx.startup_id,
-            action="social.token_refreshed",
-            target_type="social_account",
-            target_id=updated["id"] if updated else norm,
-            metadata={"platform": norm},
-        )
-        return {
-            "ok": True,
-            "refreshed": True,
-            "account": _serialize_account(norm, updated),
-        }
+    )
+    if can_refresh_server_side and row is not None:
+        ref_result = await refresh_social_account_token(norm, ctx.startup_id, row)
+        if ref_result.get("ok"):
+            updated = ref_result.get("accountRow")
+            write_audit_log(
+                actor_user_id=ctx.user.id,
+                actor_role=ctx.role,
+                startup_id=ctx.startup_id,
+                action="social.token_refreshed",
+                target_type="social_account",
+                target_id=updated["id"] if updated else norm,
+                metadata={"platform": norm},
+            )
+            return {
+                "ok": True,
+                "refreshed": True,
+                "account": _serialize_account(norm, updated),
+            }
+        failure_msg = ref_result.get("message") or f"{cfg['name']} token expired; re-authorization required."
+    else:
+        failure_msg = f"Redirect to {cfg['name']} authorization to renew access & refresh tokens."
 
     auth_url = _create_oauth_state_url(
         platform=norm,
@@ -514,13 +529,22 @@ async def refresh_oauth_token(
         user_id=ctx.user.id,
         action="refresh",
     )
+    write_audit_log(
+        actor_user_id=ctx.user.id,
+        actor_role=ctx.role,
+        startup_id=ctx.startup_id,
+        action="social.oauth_started",
+        target_type="social_account",
+        target_id=norm,
+        metadata={"platform": norm, "action": "refresh"},
+    )
     return {
         "ok": False,
         "configured": True,
         "reauthRequired": True,
         "platform": norm,
         "authorizationUrl": auth_url,
-        "message": ref_result.get("message") or f"{cfg['name']} refresh token expired; re-authorization required.",
+        "message": failure_msg,
     }
 
 

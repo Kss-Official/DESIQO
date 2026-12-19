@@ -94,6 +94,7 @@ export default function DashboardPage() {
   const bellMenuRef = useRef<HTMLDivElement>(null);
   const profileMenuRef = useRef<HTMLDivElement>(null);
   const summaryLoadedRef = useRef(false);
+  const refreshingChannelRef = useRef<PlatformId | null>(null);
 
   const [activeSection, setActiveSection] =
     useState<DashboardSectionId>("dashboard");
@@ -611,6 +612,23 @@ export default function DashboardPage() {
                 : `${oauthPlatform.toUpperCase()} OAuth error (${params.get("reason") || "failed"}).`
           );
         }
+        if (
+          params.has("oauth") ||
+          params.has("platform") ||
+          params.has("reason") ||
+          params.get("error") === "admin_forbidden"
+        ) {
+          const cleaned = new URLSearchParams(params.toString());
+          cleaned.delete("oauth");
+          cleaned.delete("platform");
+          cleaned.delete("reason");
+          if (cleaned.get("error") === "admin_forbidden") {
+            cleaned.delete("error");
+          }
+          const qs = cleaned.toString();
+          const nextUrl = `${window.location.pathname}${qs ? `?${qs}` : ""}${window.location.hash}`;
+          window.history.replaceState(null, "", nextUrl);
+        }
 
         const savedSection = window.sessionStorage.getItem(
           "desiqo_dashboard_section"
@@ -925,7 +943,7 @@ export default function DashboardPage() {
         message?: string;
       };
       if (data.configured && data.authorizationUrl) {
-        window.location.href = data.authorizationUrl;
+        window.location.assign(data.authorizationUrl);
         return;
       }
       showToast(
@@ -939,21 +957,34 @@ export default function DashboardPage() {
 
   const handleRefreshChannelToken = async (id: PlatformId) => {
     const target = channels.find((ch) => ch.id === id);
-    if (!target) return;
+    if (!target || refreshingChannelRef.current === id) return;
+    refreshingChannelRef.current = id;
     try {
       const res = await fastapiFetch(`/social/oauth/${id}/refresh`, {
         method: "POST",
       });
-      const data = (await res.json()) as {
+      const data = (await res.json().catch(() => null)) as {
         ok?: boolean;
         refreshed?: boolean;
         reauthRequired?: boolean;
         setupRequired?: boolean;
         authorizationUrl?: string;
         message?: string;
-      };
+        detail?: string;
+        account?: {
+          lastSynced?: string;
+          tokenHealth?: "Active" | "Expiring Soon" | "Expired";
+          connected?: boolean;
+        };
+      } | null;
+      if (!res.ok || !data) {
+        showToast(
+          data?.detail || data?.message || `Failed to refresh ${target.name} token.`
+        );
+        return;
+      }
       if (data.reauthRequired && data.authorizationUrl) {
-        window.location.href = data.authorizationUrl;
+        window.location.assign(data.authorizationUrl);
         return;
       }
       if (data.setupRequired) {
@@ -961,16 +992,30 @@ export default function DashboardPage() {
         return;
       }
       if (data.refreshed) {
-        const refreshedAt = formatSyncTimestamp();
+        const refreshedAt = data.account?.lastSynced || formatSyncTimestamp();
+        const nextHealth = data.account?.tokenHealth || "Active";
         setChannels((prev) =>
           prev.map((ch) =>
-            ch.id === id ? { ...ch, lastSynced: refreshedAt, tokenHealth: "Active" } : ch
+            ch.id === id
+              ? {
+                  ...ch,
+                  connected: data.account?.connected ?? ch.connected,
+                  lastSynced: refreshedAt,
+                  tokenHealth: nextHealth,
+                }
+              : ch
           )
         );
         showToast(`${target.name} OAuth access token refreshed securely.`);
+        return;
       }
+      showToast(data.message || `Could not refresh ${target.name} token.`);
     } catch {
       showToast(`Failed to refresh ${target.name} token.`);
+    } finally {
+      if (refreshingChannelRef.current === id) {
+        refreshingChannelRef.current = null;
+      }
     }
   };
 
