@@ -138,6 +138,22 @@ def _create_oauth_state_url(
     return f"{cfg['authUrl']}?{urlencode(params)}"
 
 
+def serialize_social_permissions(ctx: ServerAuthContext) -> Dict[str, Any]:
+    can_manage = ctx.member_role == "startup_owner" or ctx.is_platform_admin
+    return {
+        "startupId": ctx.startup_id,
+        "role": ctx.role,
+        "memberRole": ctx.member_role,
+        "isPlatformAdmin": ctx.is_platform_admin,
+        "canView": True,
+        "canPublish": True,
+        "canConnect": can_manage,
+        "canRefresh": can_manage,
+        "canSync": can_manage,
+        "canDisconnect": can_manage,
+    }
+
+
 def _serialize_account(platform: str, row: Dict[str, Any] | None) -> Dict[str, Any]:
     cfg = SOCIAL_PLATFORM_CATALOG[platform]
     _cid, _csec, missing = _get_client_creds(platform)
@@ -149,6 +165,7 @@ def _serialize_account(platform: str, row: Dict[str, Any] | None) -> Dict[str, A
     return {
         "id": platform,
         "recordId": row["id"] if row else None,
+        "startupId": row.get("startup_id") if row else None,
         "name": cfg["name"],
         "cardTitle": cfg["cardTitle"],
         "description": cfg["description"],
@@ -211,7 +228,11 @@ def list_social_accounts(
         _serialize_account(plat, by_platform.get(plat))
         for plat in ("instagram", "facebook", "linkedin", "twitter")
     ]
-    return {"startupId": ctx.startup_id, "accounts": accounts}
+    return {
+        "startupId": ctx.startup_id,
+        "accounts": accounts,
+        "permissions": serialize_social_permissions(ctx),
+    }
 
 
 @router.post("/oauth/{platform}/authorize")
@@ -366,16 +387,35 @@ async def oauth_callback(
                 if pages_res.status_code < 400:
                     pages = pages_res.json().get("data") or []
                     if pages:
-                        p0 = pages[0]
-                        meta["page_id"] = str(p0.get("id") or "")
-                        meta["page_name"] = str(p0.get("name") or "")
-                        if p0.get("access_token"):
-                            meta["page_access_token_encrypted"] = encrypt_secret(str(p0["access_token"]))
+                        selected_page = pages[0]
+                        if norm == "instagram":
+                            ig_page = next(
+                                (
+                                    p
+                                    for p in pages
+                                    if isinstance(p.get("instagram_business_account"), dict)
+                                    and p["instagram_business_account"].get("id")
+                                ),
+                                None,
+                            )
+                            if ig_page is not None:
+                                selected_page = ig_page
+
+                        meta["page_id"] = str(selected_page.get("id") or "")
+                        meta["page_name"] = str(selected_page.get("name") or "")
+                        if selected_page.get("access_token"):
+                            meta["page_access_token_encrypted"] = encrypt_secret(
+                                str(selected_page["access_token"])
+                            )
                         if norm == "facebook":
-                            followers = int(p0.get("followers_count") or p0.get("fan_count") or followers)
+                            followers = int(
+                                selected_page.get("followers_count")
+                                or selected_page.get("fan_count")
+                                or followers
+                            )
                             if meta["page_name"]:
                                 acct_name = meta["page_name"]
-                        ig = p0.get("instagram_business_account")
+                        ig = selected_page.get("instagram_business_account")
                         if norm == "instagram" and isinstance(ig, dict) and ig.get("id"):
                             meta["ig_user_id"] = str(ig["id"])
                             followers = int(ig.get("followers_count") or followers)
@@ -396,6 +436,49 @@ async def oauth_callback(
             if granted_scopes
             else cfg["scopes"]
         )
+
+        duplicate_workspace_id = None
+        if norm == "instagram" and meta.get("ig_user_id"):
+            with get_db_cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT sa.startup_id
+                    FROM public.social_accounts sa
+                    INNER JOIN public.startups s ON s.id = sa.startup_id
+                    WHERE sa.platform = 'instagram'
+                      AND sa.startup_id <> %s
+                      AND sa.connection_status = 'connected'
+                      AND s.is_demo = FALSE
+                      AND sa.metadata->>'ig_user_id' = %s
+                    LIMIT 1
+                    """,
+                    (state_row["startup_id"], str(meta["ig_user_id"])),
+                )
+                dup_row = cur.fetchone()
+                if (
+                    dup_row
+                    and dup_row.get("startup_id")
+                    and dup_row["startup_id"] != state_row["startup_id"]
+                ):
+                    duplicate_workspace_id = dup_row["startup_id"]
+
+        if duplicate_workspace_id:
+            write_audit_log(
+                actor_user_id=str(state_row["user_id"]),
+                actor_role="startup_owner",
+                startup_id=state_row["startup_id"],
+                action="social.oauth_duplicate_blocked",
+                target_type="social_account",
+                target_id=norm,
+                metadata={
+                    "platform": norm,
+                    "handle": handle,
+                    "existingStartupId": duplicate_workspace_id,
+                },
+            )
+            return RedirectResponse(
+                f"{dest_base}{sep}oauth=error&platform={norm}&reason=instagram_already_connected"
+            )
 
         with get_db_cursor(commit=True) as cur:
             cur.execute(

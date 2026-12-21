@@ -7,6 +7,12 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { authClient } from "@/lib/auth/client";
 import { clearFastApiTokenCache, fastapiFetch } from "@/lib/api/fastapi";
 import {
+  clampEmailAfterDotCom,
+  getPasswordValidationDetails,
+  validateEmail,
+  validatePassword,
+} from "@/lib/validation/auth";
+import {
   ArrowLeft,
   ArrowRight,
   User,
@@ -71,6 +77,8 @@ function LoginContent() {
   // Status & Feedback
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [emailTouched, setEmailTouched] = useState(false);
+  const [passwordTouched, setPasswordTouched] = useState(false);
   const [loading, setLoading] = useState(false);
   const [robotDelivered, setRobotDelivered] = useState(false);
   const [focusedField, setFocusedField] = useState<GazeField | null>(null);
@@ -160,6 +168,8 @@ function LoginContent() {
     setForgotStep("email");
     setError(null);
     setSuccess(null);
+    setEmailTouched(false);
+    setPasswordTouched(false);
     setPassword("");
     setConfirmPassword("");
     setFocusedField(null);
@@ -177,6 +187,8 @@ function LoginContent() {
     setShowResetPassword(false);
     setError(null);
     setSuccess(null);
+    setEmailTouched(false);
+    setPasswordTouched(false);
     setFocusedField(null);
     setRobotCelebrating(false);
   };
@@ -190,6 +202,8 @@ function LoginContent() {
     setShowResetPassword(false);
     setError(null);
     setSuccess(null);
+    setEmailTouched(false);
+    setPasswordTouched(false);
     setFocusedField(null);
     setRobotCelebrating(false);
   };
@@ -223,8 +237,13 @@ function LoginContent() {
     setSuccess(null);
 
     const cleanEmail = resetEmail.trim();
-    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-      setError("Please enter a valid registered email address.");
+    const resetEmailError = validateEmail(
+      cleanEmail,
+      "Please enter your registered email address.",
+      "Please enter a valid registered email address."
+    );
+    if (resetEmailError) {
+      setError(resetEmailError);
       return;
     }
 
@@ -302,8 +321,12 @@ function LoginContent() {
       setForgotStep("verify");
       return;
     }
-    if (resetNewPassword.length < 8) {
-      setError("New password must be at least 8 characters long.");
+    const resetPasswordError = validatePassword(
+      resetNewPassword,
+      "Please enter a new password."
+    );
+    if (resetPasswordError) {
+      setError(resetPasswordError);
       return;
     }
     if (resetNewPassword !== resetConfirmPassword) {
@@ -349,17 +372,28 @@ function LoginContent() {
   const runSignUp = async () => {
     setError(null);
     setSuccess(null);
+    setEmailTouched(true);
+    setPasswordTouched(true);
 
     if (!name.trim()) {
       setError("Please enter your full name.");
       return;
     }
-    if (!email.trim() || !email.includes("@")) {
-      setError("Please enter a valid work email address.");
+    const emailError = validateEmail(
+      email,
+      "Please enter your work email address.",
+      "Please enter a valid email address (e.g., name@company.com)."
+    );
+    if (emailError) {
+      setError(emailError);
       return;
     }
-    if (password.length < 8) {
-      setError("Password must be at least 8 characters long.");
+    const passwordError = validatePassword(
+      password,
+      "Please create a password."
+    );
+    if (passwordError) {
+      setError(passwordError);
       return;
     }
     if (password !== confirmPassword) {
@@ -426,8 +460,25 @@ function LoginContent() {
     if (isSignUp) {
       await runSignUp();
     } else {
-      if (!email.trim() || !password) {
-        setError("Please enter both email and password.");
+      setEmailTouched(true);
+      setPasswordTouched(true);
+
+      const emailError = validateEmail(
+        email,
+        "Please enter your email address.",
+        "Please enter a valid email address (e.g., name@company.com)."
+      );
+      if (emailError) {
+        setError(emailError);
+        return;
+      }
+
+      const passwordError = validatePassword(
+        password,
+        "Please enter your password."
+      );
+      if (passwordError) {
+        setError(passwordError);
         return;
       }
 
@@ -496,6 +547,14 @@ function LoginContent() {
       }, 900);
     }
   };
+
+  const emailValidationError = email.trim()
+    ? validateEmail(email)
+    : "Please enter your email address.";
+  const showInlineEmailError =
+    emailTouched && email.trim().length > 0 && Boolean(emailValidationError);
+  const passwordDetails = getPasswordValidationDetails(password);
+  const showPasswordRules = isSignUp || password.length > 0 || passwordTouched;
 
   const isCoveringEyes = forgotMode
     ? forgotStep === "reset" &&
@@ -1003,6 +1062,7 @@ function LoginContent() {
                 {forgotStep === "email" && (
                   <form
                     onSubmit={handleRequestResetCode}
+                    noValidate
                     autoComplete="off"
                     className="space-y-3"
                   >
@@ -1010,17 +1070,31 @@ function LoginContent() {
                       <Mail size={16} className="text-[#5A6054] shrink-0" />
                       <input
                         type="email"
+                        inputMode="email"
                         name="reset_email"
                         autoComplete="email"
+                        spellCheck={false}
+                        autoCapitalize="none"
+                        autoCorrect="off"
                         value={resetEmail}
-                        onChange={(e) => setResetEmail(e.target.value)}
+                        onChange={(e) => {
+                          const nextValue = clampEmailAfterDotCom(
+                            resetEmail,
+                            e.target.value
+                          );
+                          if (nextValue !== e.target.value) {
+                            e.target.value = nextValue;
+                          }
+                          setResetEmail(nextValue);
+                          if (error) setError(null);
+                        }}
                         onFocus={() => setFocusedField("email")}
                         onBlur={() =>
                           setFocusedField((prev) => (prev === "email" ? null : prev))
                         }
                         placeholder="Registered email address"
                         required
-                        className="w-full bg-transparent outline-none text-xs sm:text-sm text-[#220709] placeholder:text-[#5A6054]/75"
+                        className="min-w-0 flex-1 w-full bg-transparent outline-none text-xs sm:text-sm text-[#220709] placeholder:text-[#5A6054]/75"
                       />
                     </div>
 
@@ -1105,6 +1179,7 @@ function LoginContent() {
                 {forgotStep === "reset" && (
                   <form
                     onSubmit={handleConfirmResetPassword}
+                    noValidate
                     autoComplete="off"
                     className="space-y-2.5"
                   >
@@ -1113,15 +1188,20 @@ function LoginContent() {
                       <input
                         type={showResetPassword ? "text" : "password"}
                         autoComplete="new-password"
+                        spellCheck={false}
+                        autoCapitalize="none"
                         value={resetNewPassword}
-                        onChange={(e) => setResetNewPassword(e.target.value)}
+                        onChange={(e) => {
+                          setResetNewPassword(e.target.value);
+                          if (error) setError(null);
+                        }}
                         onFocus={() => setFocusedField("password")}
                         onBlur={() =>
                           setFocusedField((prev) => (prev === "password" ? null : prev))
                         }
-                        placeholder="New Password (min. 8 chars)"
+                        placeholder="New Password (min. 8 chars, letters & numbers)"
                         required
-                        className="w-full bg-transparent outline-none text-xs sm:text-sm text-[#220709] placeholder:text-[#5A6054]/75"
+                        className="min-w-0 flex-1 w-full bg-transparent outline-none text-xs sm:text-sm text-[#220709] placeholder:text-[#5A6054]/75"
                       />
                       <button
                         type="button"
@@ -1180,7 +1260,12 @@ function LoginContent() {
             ) : (
               <>
                 {/* Form with strict autocomplete disabled */}
-                <form onSubmit={handleSubmit} autoComplete="off" className="space-y-2.5">
+                <form
+                  onSubmit={handleSubmit}
+                  noValidate
+                  autoComplete="off"
+                  className="space-y-2.5"
+                >
               {/* Full Name Input (Sign Up Only) */}
               {isSignUp && (
                 <div className="bg-white/90 border border-[#590907]/15 rounded-2xl px-4 py-2.5 flex items-center gap-3 shadow-[inset_0_1px_2px_rgba(89,9,7,0.05)] focus-within:border-[#590907]/50 focus-within:bg-white focus-within:shadow-[0_0_0_3px_rgba(89,9,7,0.08)] transition-all">
@@ -1190,57 +1275,163 @@ function LoginContent() {
                     name="fullname_prevent_autofill"
                     autoComplete="off"
                     value={name}
-                    onChange={(e) => setName(e.target.value)}
+                    onChange={(e) => {
+                      setName(e.target.value);
+                      if (error) setError(null);
+                    }}
                     onFocus={() => setFocusedField("name")}
                     onBlur={() => setFocusedField((prev) => (prev === "name" ? null : prev))}
                     placeholder="Full Name"
                     required
-                    className="w-full bg-transparent outline-none text-xs sm:text-sm text-[#220709] placeholder:text-[#5A6054]/75"
+                    className="min-w-0 flex-1 w-full bg-transparent outline-none text-xs sm:text-sm text-[#220709] placeholder:text-[#5A6054]/75"
                   />
                 </div>
               )}
 
               {/* Email Address Input */}
-              <div className="bg-white/90 border border-[#590907]/15 rounded-2xl px-4 py-2.5 flex items-center gap-3 shadow-[inset_0_1px_2px_rgba(89,9,7,0.05)] focus-within:border-[#590907]/50 focus-within:bg-white focus-within:shadow-[0_0_0_3px_rgba(89,9,7,0.08)] transition-all">
-                <Mail size={16} className="text-[#5A6054] shrink-0" />
-                <input
-                  type="email"
-                  name="email_prevent_autofill"
-                  autoComplete="off"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  onFocus={() => setFocusedField("email")}
-                  onBlur={() => setFocusedField((prev) => (prev === "email" ? null : prev))}
-                  placeholder="Work email address"
-                  required
-                  className="w-full bg-transparent outline-none text-xs sm:text-sm text-[#220709] placeholder:text-[#5A6054]/75"
-                />
+              <div>
+                <div
+                  className={`bg-white/90 border rounded-2xl px-4 py-2.5 flex items-center gap-3 shadow-[inset_0_1px_2px_rgba(89,9,7,0.05)] focus-within:bg-white transition-all ${
+                    showInlineEmailError
+                      ? "border-red-500/55 focus-within:border-red-600 focus-within:shadow-[0_0_0_3px_rgba(220,38,38,0.1)]"
+                      : "border-[#590907]/15 focus-within:border-[#590907]/50 focus-within:shadow-[0_0_0_3px_rgba(89,9,7,0.08)]"
+                  }`}
+                >
+                  <Mail size={16} className="text-[#5A6054] shrink-0" />
+                  <input
+                    type="email"
+                    inputMode="email"
+                    name="email_prevent_autofill"
+                    autoComplete="off"
+                    spellCheck={false}
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    value={email}
+                    onChange={(e) => {
+                      const nextValue = clampEmailAfterDotCom(
+                        email,
+                        e.target.value
+                      );
+                      if (nextValue !== e.target.value) {
+                        e.target.value = nextValue;
+                      }
+                      setEmail(nextValue);
+                      if (error) setError(null);
+                    }}
+                    onFocus={() => setFocusedField("email")}
+                    onBlur={() => {
+                      setEmailTouched(true);
+                      setFocusedField((prev) => (prev === "email" ? null : prev));
+                    }}
+                    placeholder="Work email address"
+                    aria-invalid={showInlineEmailError}
+                    required
+                    className="min-w-0 flex-1 w-full bg-transparent outline-none text-xs sm:text-sm text-[#220709] placeholder:text-[#5A6054]/75"
+                  />
+                </div>
+                {showInlineEmailError && (
+                  <p className="mt-1 px-2 text-[11px] font-medium text-red-700">
+                    {emailValidationError}
+                  </p>
+                )}
               </div>
 
               {/* Password Input */}
-              <div className="bg-white/90 border border-[#590907]/15 rounded-2xl px-4 py-2.5 flex items-center gap-3 shadow-[inset_0_1px_2px_rgba(89,9,7,0.05)] focus-within:border-[#590907]/50 focus-within:bg-white focus-within:shadow-[0_0_0_3px_rgba(89,9,7,0.08)] transition-all">
-                <Lock size={16} className="text-[#5A6054] shrink-0" />
-                <input
-                  type={showPassword ? "text" : "password"}
-                  name="password_prevent_autofill"
-                  autoComplete="new-password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  onFocus={() => setFocusedField("password")}
-                  onBlur={() => setFocusedField((prev) => (prev === "password" ? null : prev))}
-                  placeholder={isSignUp ? "Create Password (min. 6 chars)" : "Password"}
-                  required
-                  className="w-full bg-transparent outline-none text-xs sm:text-sm text-[#220709] placeholder:text-[#5A6054]/75"
-                />
-                <button
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="text-[#5A6054] hover:text-[#220709] transition-colors shrink-0 cursor-pointer"
-                  aria-label={showPassword ? "Hide password" : "Show password"}
+              <div>
+                <div
+                  className={`bg-white/90 border rounded-2xl px-4 py-2.5 flex items-center gap-3 shadow-[inset_0_1px_2px_rgba(89,9,7,0.05)] focus-within:bg-white transition-all ${
+                    passwordTouched && password.length > 0 && passwordDetails.error
+                      ? "border-red-500/55 focus-within:border-red-600 focus-within:shadow-[0_0_0_3px_rgba(220,38,38,0.1)]"
+                      : "border-[#590907]/15 focus-within:border-[#590907]/50 focus-within:shadow-[0_0_0_3px_rgba(89,9,7,0.08)]"
+                  }`}
                 >
-                  {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-                </button>
+                  <Lock size={16} className="text-[#5A6054] shrink-0" />
+                  <input
+                    type={showPassword ? "text" : "password"}
+                    name="password_prevent_autofill"
+                    autoComplete="new-password"
+                    spellCheck={false}
+                    autoCapitalize="none"
+                    value={password}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      if (error) setError(null);
+                    }}
+                    onFocus={() => setFocusedField("password")}
+                    onBlur={() => {
+                      setPasswordTouched(true);
+                      setFocusedField((prev) => (prev === "password" ? null : prev));
+                    }}
+                    placeholder={
+                      isSignUp
+                        ? "Create Password (min. 8 chars, letters & numbers)"
+                        : "Password"
+                    }
+                    aria-invalid={
+                      passwordTouched &&
+                      password.length > 0 &&
+                      Boolean(passwordDetails.error)
+                    }
+                    required
+                    className="min-w-0 flex-1 w-full bg-transparent outline-none text-xs sm:text-sm text-[#220709] placeholder:text-[#5A6054]/75"
+                  />
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => setShowPassword(!showPassword)}
+                    className="text-[#5A6054] hover:text-[#220709] transition-colors shrink-0 cursor-pointer"
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                  >
+                    {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
+
+                {showPasswordRules && (
+                  <div className="mt-1.5 px-1.5 flex flex-wrap items-center gap-1.5 text-[10px] font-semibold">
+                    <span
+                      className={`px-2 py-0.5 rounded-full border ${
+                        passwordDetails.hasMinLength
+                          ? "bg-emerald-500/10 text-emerald-800 border-emerald-500/30"
+                          : passwordTouched
+                          ? "bg-red-500/10 text-red-700 border-red-500/25"
+                          : "bg-white/70 text-[#5A6054] border-[#590907]/12"
+                      }`}
+                    >
+                      8+ chars
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded-full border ${
+                        passwordDetails.hasLetter
+                          ? "bg-emerald-500/10 text-emerald-800 border-emerald-500/30"
+                          : passwordTouched
+                          ? "bg-red-500/10 text-red-700 border-red-500/25"
+                          : "bg-white/70 text-[#5A6054] border-[#590907]/12"
+                      }`}
+                    >
+                      Letters required
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded-full border ${
+                        passwordDetails.hasNumber
+                          ? "bg-emerald-500/10 text-emerald-800 border-emerald-500/30"
+                          : passwordTouched
+                          ? "bg-red-500/10 text-red-700 border-red-500/25"
+                          : "bg-white/70 text-[#5A6054] border-[#590907]/12"
+                      }`}
+                    >
+                      Numbers required
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded-full border ${
+                        passwordDetails.hasSpecialChar
+                          ? "bg-emerald-500/10 text-emerald-800 border-emerald-500/30"
+                          : "bg-white/60 text-[#5A6054]/85 border-[#590907]/10"
+                      }`}
+                    >
+                      Special chars optional
+                    </span>
+                  </div>
+                )}
               </div>
 
               {/* Confirm Password Input (Sign Up Only) */}
@@ -1251,13 +1442,18 @@ function LoginContent() {
                     type={showPassword ? "text" : "password"}
                     name="confirm_password_prevent_autofill"
                     autoComplete="new-password"
+                    spellCheck={false}
+                    autoCapitalize="none"
                     value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    onChange={(e) => {
+                      setConfirmPassword(e.target.value);
+                      if (error) setError(null);
+                    }}
                     onFocus={() => setFocusedField("confirmPassword")}
                     onBlur={() => setFocusedField((prev) => (prev === "confirmPassword" ? null : prev))}
                     placeholder="Confirm Password"
                     required
-                    className="w-full bg-transparent outline-none text-xs sm:text-sm text-[#220709] placeholder:text-[#5A6054]/75"
+                    className="min-w-0 flex-1 w-full bg-transparent outline-none text-xs sm:text-sm text-[#220709] placeholder:text-[#5A6054]/75"
                   />
                 </div>
               )}

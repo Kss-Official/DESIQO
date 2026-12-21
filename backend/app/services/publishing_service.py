@@ -180,17 +180,29 @@ def parse_scheduled_datetime(
     if lowered.startswith("immediate"):
         return dt.datetime.now(dt.timezone.utc)
 
-    # Normalize formats like "Sun, Nov 29, 2026, 07:19 AM" or "Nov 29, 2026 · 07:19 AM"
-    cleaned = re.sub(r"^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun),\s*", "", text, flags=re.IGNORECASE)
+    # Normalize formats like "Sun, Nov 29, 2026, 07:19 AM", "2026-12-25 10:00 AM", or "Nov 29, 2026 · 07:19 AM"
+    cleaned = re.sub(
+        r"^(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|Mon|Tue|Wed|Thu|Fri|Sat|Sun),\s*",
+        "",
+        text,
+        flags=re.IGNORECASE,
+    )
     cleaned = cleaned.replace("·", ",").strip()
     patterns = (
         "%b %d, %Y, %I:%M %p",
         "%b %d, %Y %I:%M %p",
+        "%B %d, %Y, %I:%M %p",
+        "%B %d, %Y %I:%M %p",
         "%b %d, %Y, %H:%M",
         "%b %d, %Y %H:%M",
+        "%Y-%m-%d, %I:%M %p",
+        "%Y-%m-%d %I:%M %p",
+        "%Y-%m-%d, %H:%M",
         "%Y-%m-%d %H:%M",
+        "%Y-%m-%dT%H:%M",
         "%Y-%m-%d",
         "%b %d, %Y",
+        "%B %d, %Y",
     )
     tz = _safe_zoneinfo(timezone_name)
     for fmt in patterns:

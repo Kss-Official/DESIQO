@@ -5,7 +5,10 @@ from app.api.deps import require_startup_context, require_startup_owner
 from app.db.session import get_db_cursor
 from app.services.tenancy_service import (
     ServerAuthContext,
+    assign_user_to_startup_workspace,
     delete_user_account_and_data,
+    list_startup_workspace_members,
+    remove_startup_workspace_member,
     write_audit_log,
 )
 
@@ -171,4 +174,51 @@ def request_account_deletion(
     return delete_user_account_and_data(
         ctx,
         reason=str(reason).strip() if reason is not None else None,
+    )
+
+
+@router.get("/members")
+def get_workspace_members(
+    response: Response,
+    ctx: ServerAuthContext = Depends(require_startup_context),
+):
+    response.headers["Cache-Control"] = "no-store"
+    return {
+        "startupId": ctx.startup_id,
+        "memberRole": ctx.member_role,
+        "members": list_startup_workspace_members(ctx.startup_id),
+    }
+
+
+@router.post("/members")
+def add_workspace_member(
+    response: Response,
+    body: Dict[str, Any] = Body(...),
+    ctx: ServerAuthContext = Depends(require_startup_owner),
+):
+    response.headers["Cache-Control"] = "no-store"
+    email = str(body.get("email") or "").strip()
+    requested_role = str(body.get("memberRole") or "startup_member").strip()
+    member_role = (
+        "startup_owner" if requested_role == "startup_owner" else "startup_member"
+    )
+    return assign_user_to_startup_workspace(
+        startup_id=ctx.startup_id,
+        email=email,
+        member_role=member_role,
+        actor=ctx,
+    )
+
+
+@router.delete("/members/{user_id}")
+def remove_workspace_member(
+    user_id: str,
+    response: Response,
+    ctx: ServerAuthContext = Depends(require_startup_owner),
+):
+    response.headers["Cache-Control"] = "no-store"
+    return remove_startup_workspace_member(
+        startup_id=ctx.startup_id,
+        target_user_id=user_id,
+        actor=ctx,
     )

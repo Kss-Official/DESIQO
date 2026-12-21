@@ -3,7 +3,10 @@ from app.api.deps import require_startup_context
 from app.api.v1.endpoints.events import serialize_event
 from app.api.v1.endpoints.posts import serialize_post
 from app.api.v1.endpoints.profile import map_row_to_profile
-from app.api.v1.endpoints.social import _serialize_account
+from app.api.v1.endpoints.social import (
+    _serialize_account,
+    serialize_social_permissions,
+)
 from app.db.session import get_db_cursor
 from app.services.storage_service import presign_get_url
 from app.services.tenancy_service import ServerAuthContext
@@ -221,8 +224,26 @@ def get_dashboard_summary(
             }
         )
 
+    workspaces = (
+        list(ctx.workspaces)
+        if ctx.workspaces
+        else [
+            {
+                "startupId": ctx.startup_id,
+                "name": startup_row.get("name") if startup_row else ctx.startup_id,
+                "industry": startup_row.get("industry") if startup_row else "",
+                "status": startup_row.get("status") if startup_row else "Active",
+                "memberRole": ctx.member_role,
+                "isCurrent": True,
+            }
+        ]
+    )
+
     return {
         "startupId": ctx.startup_id,
+        "memberRole": ctx.member_role,
+        "socialPermissions": serialize_social_permissions(ctx),
+        "workspaces": workspaces,
         "startup": {
             "id": startup_row["id"] if startup_row else ctx.startup_id,
             "name": startup_row.get("name") if startup_row else "",

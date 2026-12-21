@@ -19,6 +19,7 @@ class ServerAuthContext:
     is_platform_admin: bool
     startup_id: str
     member_role: MemberRole
+    workspaces: tuple[Dict[str, Any], ...] = ()
 
 
 def _build_tenant_id(user_id: str, hex_length: int = 8) -> str:
@@ -28,25 +29,52 @@ def _build_tenant_id(user_id: str, hex_length: int = 8) -> str:
 
 
 def _resolve_or_create_membership(
-    cur, user: VerifiedJwtUser, role: AuthRole
-) -> tuple[str, MemberRole]:
+    cur,
+    user: VerifiedJwtUser,
+    role: AuthRole,
+    requested_startup_id: Optional[str] = None,
+) -> tuple[str, MemberRole, tuple[Dict[str, Any], ...]]:
     # Prevent concurrent first-login race conditions for the same user
     cur.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (user.id,))
 
     cur.execute(
         """
-        SELECT sm.startup_id, sm.member_role
+        SELECT
+          sm.startup_id,
+          sm.member_role,
+          s.name AS startup_name,
+          s.industry AS startup_industry,
+          s.status AS startup_status
         FROM public.startup_members sm
         INNER JOIN public.startups s ON s.id = sm.startup_id
         WHERE sm.user_id = %s::uuid AND sm.status = 'Active'
-        ORDER BY sm.created_at ASC
-        LIMIT 1
+        ORDER BY
+          CASE WHEN sm.member_role = 'startup_member' THEN 0 ELSE 1 END,
+          sm.updated_at DESC,
+          sm.created_at ASC
         """,
         (user.id,),
     )
-    existing = cur.fetchone()
-    if existing:
-        return existing["startup_id"], existing["member_role"]
+    active_rows = cur.fetchall()
+    if active_rows:
+        clean_req = (requested_startup_id or "").strip()
+        selected = next(
+            (row for row in active_rows if row["startup_id"] == clean_req),
+            active_rows[0],
+        )
+        selected_id = selected["startup_id"]
+        workspaces = tuple(
+            {
+                "startupId": row["startup_id"],
+                "name": row.get("startup_name") or row["startup_id"],
+                "industry": row.get("startup_industry") or "",
+                "status": row.get("startup_status") or "Active",
+                "memberRole": row["member_role"],
+                "isCurrent": row["startup_id"] == selected_id,
+            }
+            for row in active_rows
+        )
+        return selected_id, selected["member_role"], workspaces
 
     # DSQ-STARTUP-0001 / default-studio stays strictly unclaimed demo seed data.
     startup_id = _build_tenant_id(user.id, 8)
@@ -119,10 +147,23 @@ def _resolve_or_create_membership(
         ),
     )
 
-    return startup_id, member_role
+    workspaces = (
+        {
+            "startupId": startup_id,
+            "name": initial_company,
+            "industry": "Brand Design & Digital Commerce",
+            "status": "Active",
+            "memberRole": member_role,
+            "isCurrent": True,
+        },
+    )
+    return startup_id, member_role, workspaces
 
 
-def ensure_user_provisioned(user: VerifiedJwtUser) -> ServerAuthContext:
+def ensure_user_provisioned(
+    user: VerifiedJwtUser,
+    requested_startup_id: Optional[str] = None,
+) -> ServerAuthContext:
     allowlisted_admin = is_allowlisted_admin_email(user.email)
 
     with get_db_cursor(commit=True) as cur:
@@ -167,17 +208,21 @@ def ensure_user_provisioned(user: VerifiedJwtUser) -> ServerAuthContext:
                 )
                 resolved_role = "startup_owner"
 
-        startup_id, member_role = _resolve_or_create_membership(
-            cur, user, resolved_role
+        startup_id, member_role, workspaces = _resolve_or_create_membership(
+            cur, user, resolved_role, requested_startup_id=requested_startup_id
         )
 
     is_platform_admin = resolved_role == "platform_admin" and allowlisted_admin
+    effective_role: AuthRole = (
+        "platform_admin" if is_platform_admin else member_role
+    )
     return ServerAuthContext(
         user=user,
-        role=resolved_role,
+        role=effective_role,
         is_platform_admin=is_platform_admin,
         startup_id=startup_id,
         member_role=member_role,
+        workspaces=workspaces,
     )
 
 
@@ -433,3 +478,181 @@ def delete_user_account_and_data(
             else "Your DESIQO membership and personal access records have been permanently deleted."
         ),
     }
+
+
+def list_startup_workspace_members(startup_id: str) -> List[Dict[str, Any]]:
+    with get_db_cursor() as cur:
+        cur.execute(
+            """
+            SELECT
+              sm.id,
+              sm.startup_id,
+              sm.user_id,
+              sm.member_role,
+              sm.status,
+              sm.created_at,
+              sm.updated_at,
+              u.email,
+              u.name
+            FROM public.startup_members sm
+            LEFT JOIN neon_auth."user" u ON u.id = sm.user_id
+            WHERE sm.startup_id = %s AND sm.status <> 'Disabled'
+            ORDER BY
+              CASE WHEN sm.member_role = 'startup_owner' THEN 0 ELSE 1 END,
+              sm.created_at ASC
+            """,
+            (startup_id,),
+        )
+        rows = cur.fetchall()
+
+    members: List[Dict[str, Any]] = []
+    for r in rows:
+        ca = r.get("created_at")
+        ua = r.get("updated_at")
+        members.append(
+            {
+                "id": r["id"],
+                "startupId": r["startup_id"],
+                "userId": str(r["user_id"]),
+                "email": r.get("email") or "",
+                "name": r.get("name") or "",
+                "memberRole": r["member_role"],
+                "status": r["status"],
+                "createdAt": ca.isoformat() if hasattr(ca, "isoformat") else ca,
+                "updatedAt": ua.isoformat() if hasattr(ua, "isoformat") else ua,
+            }
+        )
+    return members
+
+
+def assign_user_to_startup_workspace(
+    *,
+    startup_id: str,
+    email: str,
+    member_role: MemberRole,
+    actor: ServerAuthContext,
+) -> Dict[str, Any]:
+    if startup_id == "DSQ-STARTUP-0001":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Demo workspace DSQ-STARTUP-0001 cannot be shared.",
+        )
+
+    clean_email = (email or "").strip().lower()
+    if not clean_email or "@" not in clean_email:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="A valid team member email address is required.",
+        )
+
+    safe_role: MemberRole = (
+        "startup_member" if member_role == "startup_member" else "startup_owner"
+    )
+
+    with get_db_cursor(commit=True) as cur:
+        cur.execute(
+            "SELECT id, is_demo FROM public.startups WHERE id = %s LIMIT 1",
+            (startup_id,),
+        )
+        startup = cur.fetchone()
+        if not startup or startup.get("is_demo"):
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Target startup workspace not found.",
+            )
+
+        cur.execute(
+            'SELECT id, email, name FROM neon_auth."user" WHERE LOWER(email) = %s LIMIT 1',
+            (clean_email,),
+        )
+        target_user = cur.fetchone()
+        if not target_user:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="User must sign up in DesiQo before being added to a workspace.",
+            )
+
+        target_uid = str(target_user["id"])
+
+        # Preserve any existing active workspaces and startup_owner roles owned by target_uid;
+        # only upsert their membership in the target shared workspace.
+        cur.execute(
+            """
+            INSERT INTO public.startup_members (
+              id, startup_id, user_id, member_role, status, updated_at
+            ) VALUES (%s, %s, %s::uuid, %s, 'Active', NOW())
+            ON CONFLICT (startup_id, user_id) DO UPDATE SET
+              member_role = EXCLUDED.member_role,
+              status = 'Active',
+              updated_at = NOW()
+            RETURNING id, startup_id, user_id, member_role, status
+            """,
+            (f"mem-{uuid.uuid4()}", startup_id, target_uid, safe_role),
+        )
+        saved = cur.fetchone()
+
+    write_audit_log(
+        actor_user_id=actor.user.id,
+        actor_role=actor.role,
+        startup_id=startup_id,
+        action="workspace.member_assigned",
+        target_type="startup_member",
+        target_id=saved["id"] if saved else target_uid,
+        metadata={"memberRole": safe_role, "targetUserId": target_uid},
+    )
+    return {
+        "ok": True,
+        "member": {
+            "id": saved["id"],
+            "startupId": saved["startup_id"],
+            "userId": str(saved["user_id"]),
+            "email": target_user.get("email") or clean_email,
+            "name": target_user.get("name") or "",
+            "memberRole": saved["member_role"],
+            "status": saved["status"],
+        },
+    }
+
+
+def remove_startup_workspace_member(
+    *,
+    startup_id: str,
+    target_user_id: str,
+    actor: ServerAuthContext,
+) -> Dict[str, Any]:
+    with get_db_cursor(commit=True) as cur:
+        cur.execute(
+            "SELECT owner_user_id FROM public.startups WHERE id = %s LIMIT 1",
+            (startup_id,),
+        )
+        startup = cur.fetchone()
+        if not startup:
+            raise HTTPException(status_code=404, detail="Startup workspace not found.")
+        if startup.get("owner_user_id") and str(startup["owner_user_id"]) == str(target_user_id):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Primary workspace owner cannot be removed.",
+            )
+        cur.execute(
+            """
+            UPDATE public.startup_members
+            SET status = 'Disabled', updated_at = NOW()
+            WHERE startup_id = %s AND user_id = %s::uuid
+            RETURNING id
+            """,
+            (startup_id, target_user_id),
+        )
+        updated = cur.fetchone()
+        if not updated:
+            raise HTTPException(status_code=404, detail="Workspace member not found.")
+
+    write_audit_log(
+        actor_user_id=actor.user.id,
+        actor_role=actor.role,
+        startup_id=startup_id,
+        action="workspace.member_removed",
+        target_type="startup_member",
+        target_id=updated["id"],
+        metadata={"targetUserId": str(target_user_id)},
+    )
+    return {"ok": True, "removedId": updated["id"]}

@@ -219,6 +219,28 @@ export interface NotificationItem {
   actionIcon?: NotificationActionIcon;
 }
 
+export interface WorkspaceMembershipItem {
+  startupId: string;
+  name: string;
+  industry?: string;
+  status?: string;
+  memberRole: "startup_owner" | "startup_member";
+  isCurrent?: boolean;
+}
+
+export interface SocialPermissions {
+  startupId?: string;
+  role?: "platform_admin" | "startup_owner" | "startup_member";
+  memberRole?: "startup_owner" | "startup_member";
+  isPlatformAdmin?: boolean;
+  canView: boolean;
+  canPublish: boolean;
+  canConnect: boolean;
+  canRefresh: boolean;
+  canSync: boolean;
+  canDisconnect: boolean;
+}
+
 export interface SocialChannelItem {
   id: "instagram" | "facebook" | "linkedin" | "twitter";
   name: string;
@@ -228,6 +250,8 @@ export interface SocialChannelItem {
   subHandle: string;
   followers: string;
   connected: boolean;
+  connectionStatus?: "connected" | "disconnected" | "expired" | "error";
+  startupId?: string | null;
   lastSynced: string;
   tokenHealth?: "Active" | "Expiring Soon" | "Expired";
   oauthConfigured?: boolean;

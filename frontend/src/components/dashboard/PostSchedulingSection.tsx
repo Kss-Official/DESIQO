@@ -8,6 +8,8 @@ import {
   Calendar,
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   ExternalLink,
   FileText,
@@ -31,13 +33,14 @@ interface PostSchedulingSectionProps {
   isDemo?: boolean;
   onUpdatePostStatus: (postId: string, nextStatus: PostItem["status"]) => void;
   onPublishPost?: (postId: string) => Promise<void> | void;
-  onCreatePost: (post: PostItem) => void;
+  onCreatePost: (post: PostItem) => Promise<boolean | void> | boolean | void;
+  onDeletePost?: (postId: string) => void;
   onReschedulePost?: (
     postId: string,
     scheduledFor: string,
     timezone?: string,
     scheduledAt?: string
-  ) => void;
+  ) => Promise<boolean | void> | boolean | void;
   onNavigate: (section: DashboardSectionId) => void;
   onShowToast: (msg: string) => void;
 }
@@ -81,15 +84,6 @@ const DEFAULT_ACCOUNT_HANDLES: Record<PlatformId, { label: string; handle: strin
   twitter: { label: "X (Twitter)", handle: "Not connected" },
 };
 
-const TIME_OPTIONS = [
-  "07:19 AM",
-  "09:00 AM",
-  "10:30 AM",
-  "12:00 PM",
-  "04:00 PM",
-  "06:30 PM",
-];
-
 const TIMEZONE_OPTIONS = [
   "Asia/Kolkata",
   "UTC",
@@ -114,6 +108,21 @@ const MONTH_SHORT = [
   "Dec",
 ];
 
+const MONTH_FULL = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+
 function getTodayIsoAndLabel(): { iso: string; label: string } {
   const now = new Date();
   const y = now.getFullYear();
@@ -134,7 +143,8 @@ function parseSlotToIsoAndTime(slotText: string): {
   iso: string;
   time: string;
 } {
-  const match = slotText.match(
+  const normalized = slotText.replace(/·/g, ",").trim();
+  const match = normalized.match(
     /([A-Za-z]{3})\s+(\d{1,2}),\s*(\d{4})(?:,\s*(.+))?$/
   );
   if (match) {
@@ -146,10 +156,208 @@ function parseSlotToIsoAndTime(slotText: string): {
     const yearNum = Number(match[3]) || 2026;
     return {
       iso: `${yearNum}-${String(monthNum).padStart(2, "0")}-${String(dayNum).padStart(2, "0")}`,
-      time: (match[4] || "07:19 AM").trim(),
+      time: (match[4] || "09:00 AM").trim(),
     };
   }
-  return { iso: "2026-11-29", time: "07:19 AM" };
+  return { iso: getTodayIsoAndLabel().iso, time: "09:00 AM" };
+}
+
+function to24HourTime(timeLabel: string): string {
+  const trimmed = (timeLabel || "").trim();
+  if (/^\d{2}:\d{2}$/.test(trimmed)) return trimmed;
+  const m = trimmed.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+  if (!m) return "09:00";
+  let hours = Number(m[1]);
+  const minutes = m[2];
+  const meridiem = m[3].toUpperCase();
+  if (meridiem === "PM" && hours < 12) hours += 12;
+  if (meridiem === "AM" && hours === 12) hours = 0;
+  return `${String(hours).padStart(2, "0")}:${minutes}`;
+}
+
+function to12HourTime(time24: string): string {
+  const m = (time24 || "").trim().match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return "09:00 AM";
+  const rawHour = Number(m[1]);
+  const minutes = m[2];
+  const meridiem = rawHour >= 12 ? "PM" : "AM";
+  const h12 = rawHour % 12 === 0 ? 12 : rawHour % 12;
+  return `${String(h12).padStart(2, "0")}:${minutes} ${meridiem}`;
+}
+
+function DatePickerField({
+  valueIso,
+  onChangeIso,
+  ariaLabel,
+}: {
+  valueIso: string;
+  onChangeIso: (nextIso: string) => void;
+  ariaLabel: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const todayIso = useMemo(() => getTodayIsoAndLabel().iso, []);
+
+  const parsedParts = useMemo(() => {
+    const [y, m, d] = valueIso.split("-").map(Number);
+    if (y && m && d) return { year: y, monthIndex: m - 1 };
+    const now = new Date();
+    return { year: now.getFullYear(), monthIndex: now.getMonth() };
+  }, [valueIso]);
+
+  const [viewYear, setViewYear] = useState(parsedParts.year);
+  const [viewMonthIndex, setViewMonthIndex] = useState(parsedParts.monthIndex);
+
+  useEffect(() => {
+    if (!open) return;
+    const handlePointerDown = (e: PointerEvent) => {
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(e.target as Node)
+      ) {
+        setOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [open]);
+
+  const firstWeekday = new Date(viewYear, viewMonthIndex, 1).getDay();
+  const daysInMonth = new Date(viewYear, viewMonthIndex + 1, 0).getDate();
+
+  const shiftMonth = (delta: number) => {
+    const next = new Date(viewYear, viewMonthIndex + delta, 1);
+    setViewYear(next.getFullYear());
+    setViewMonthIndex(next.getMonth());
+  };
+
+  return (
+    <div ref={containerRef} className="relative">
+      <button
+        type="button"
+        onClick={() => {
+          if (!open) {
+            setViewYear(parsedParts.year);
+            setViewMonthIndex(parsedParts.monthIndex);
+          }
+          setOpen((prev) => !prev);
+        }}
+        aria-label={ariaLabel}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        className="w-full flex items-center justify-between gap-2 rounded-xl border border-[#DFD2C1] bg-white px-3 py-2 text-xs text-[#220709] hover:border-[#590907]/60 focus:border-[#590907] outline-none cursor-pointer transition-colors"
+      >
+        <span className="flex items-center gap-2 min-w-0">
+          <Calendar size={13} className="text-[#6B655E] shrink-0" />
+          <span className="truncate font-medium">
+            {formatIsoDateLabel(valueIso)}
+          </span>
+        </span>
+        <ChevronDown
+          size={13}
+          className={`text-[#6B655E] shrink-0 transition-transform ${open ? "rotate-180" : ""}`}
+        />
+      </button>
+
+      {open && (
+        <div
+          role="dialog"
+          aria-label={`${ariaLabel} calendar`}
+          className="absolute left-0 top-full mt-2 z-40 w-72 rounded-2xl border border-[#DFD2C1] bg-[#FCF8F5] p-3.5 shadow-xl space-y-3"
+        >
+          <div className="flex items-center justify-between">
+            <button
+              type="button"
+              onClick={() => shiftMonth(-1)}
+              aria-label="Previous month"
+              className="w-7 h-7 rounded-lg border border-[#E5D7C4] bg-white hover:bg-[#FAF1E4] flex items-center justify-center text-[#4B0807] cursor-pointer"
+            >
+              <ChevronLeft size={14} />
+            </button>
+            <span className="text-xs font-extrabold text-[#4B0807]">
+              {MONTH_FULL[viewMonthIndex]} {viewYear}
+            </span>
+            <button
+              type="button"
+              onClick={() => shiftMonth(1)}
+              aria-label="Next month"
+              className="w-7 h-7 rounded-lg border border-[#E5D7C4] bg-white hover:bg-[#FAF1E4] flex items-center justify-center text-[#4B0807] cursor-pointer"
+            >
+              <ChevronRight size={14} />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-bold text-[#7A7269]">
+            {["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"].map((d) => (
+              <span key={d} className="py-1">
+                {d}
+              </span>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-7 gap-1">
+            {Array.from({ length: firstWeekday }).map((_, idx) => (
+              <span key={`blank-${idx}`} className="h-8" />
+            ))}
+            {Array.from({ length: daysInMonth }, (_, idx) => {
+              const day = idx + 1;
+              const cellIso = `${viewYear}-${String(viewMonthIndex + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+              const isSelected = cellIso === valueIso;
+              const isToday = cellIso === todayIso;
+              return (
+                <button
+                  key={cellIso}
+                  type="button"
+                  onClick={() => {
+                    onChangeIso(cellIso);
+                    setOpen(false);
+                  }}
+                  aria-label={formatIsoDateLabel(cellIso)}
+                  aria-pressed={isSelected}
+                  className={`h-8 rounded-lg text-xs transition-colors cursor-pointer ${
+                    isSelected
+                      ? "bg-[#590907] text-[#FAF4EB] font-bold shadow-2xs"
+                      : isToday
+                        ? "bg-[#F3E3D3] text-[#4B0807] font-bold ring-1 ring-[#590907]/40 hover:bg-[#EADBCC]"
+                        : "text-[#220709] hover:bg-[#FAF1E4]"
+                  }`}
+                >
+                  {day}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="pt-2 border-t border-[#EFE4D6] flex items-center justify-between">
+            <button
+              type="button"
+              onClick={() => {
+                onChangeIso(todayIso);
+                setOpen(false);
+              }}
+              className="px-2.5 py-1 rounded-lg text-[11px] font-bold text-[#590907] hover:bg-[#FAF1E4] cursor-pointer"
+            >
+              Today
+            </button>
+            <button
+              type="button"
+              onClick={() => setOpen(false)}
+              className="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-[#6B655E] hover:bg-[#EFE4D6] cursor-pointer"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
 
 function QueuePlatformPill({ id }: { id: PlatformId }) {
@@ -216,23 +424,19 @@ export function PostSchedulingSection({
   }, []);
 
   const [postVersion, setPostVersion] = useState("V2 (Latest)");
-  const [selectedAccounts, setSelectedAccounts] = useState<PlatformId[]>(() =>
-    channels.filter((c) => c.connected).map((c) => c.id)
+  const [manualAccounts, setManualAccounts] = useState<PlatformId[] | null>(null);
+  const connectedAccountIds = useMemo(
+    () => channels.filter((c) => c.connected).map((c) => c.id),
+    [channels]
   );
-  const didSyncConnectedRef = useRef(
-    channels.some((c) => c.connected)
-  );
-  useEffect(() => {
-    if (didSyncConnectedRef.current) return;
-    const connectedIds = channels.filter((c) => c.connected).map((c) => c.id);
-    if (connectedIds.length > 0) {
-      didSyncConnectedRef.current = true;
-      setSelectedAccounts(connectedIds);
-    }
-  }, [channels]);
+  const selectedAccounts = manualAccounts ?? connectedAccountIds;
 
   const [publishMode, setPublishMode] = useState<PublishMode>("once");
-  const [publishingDate, setPublishingDate] = useState(todayDefault.label);
+  const [publishingDateIso, setPublishingDateIso] = useState(todayDefault.iso);
+  const publishingDate = useMemo(
+    () => formatIsoDateLabel(publishingDateIso),
+    [publishingDateIso]
+  );
   const [publishingTime, setPublishingTime] = useState("09:00 AM");
   const [timezone, setTimezone] = useState("Asia/Kolkata");
   const [customPlatformTimes, setCustomPlatformTimes] = useState<
@@ -308,8 +512,21 @@ export function PostSchedulingSection({
     }
   }, []);
   useEffect(() => {
-    void loadPublishJobs();
-  }, [loadPublishJobs]);
+    let active = true;
+    fastapiFetch("/social/publish-jobs?limit=15")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { jobs?: PublishJobItem[] } | null) => {
+        if (active && Array.isArray(data?.jobs)) {
+          setPublishJobs(data.jobs);
+        }
+      })
+      .catch(() => {
+        // Keep existing logs
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
   const [queueSearch, setQueueSearch] = useState("");
   const [platformFilter, setPlatformFilter] = useState<"all" | PlatformId>(
     "all"
@@ -336,12 +553,15 @@ export function PostSchedulingSection({
     null;
 
   const toggleAccount = (id: PlatformId) => {
-    setSelectedAccounts((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
-    );
+    setManualAccounts((prev) => {
+      const base = prev ?? connectedAccountIds;
+      return base.includes(id)
+        ? base.filter((item) => item !== id)
+        : [...base, id];
+    });
   };
 
-  const handleScheduleOrPublish = (targetStatus: "Scheduled" | "Published") => {
+  const handleScheduleOrPublish = async (targetStatus: "Scheduled" | "Published") => {
     if (!selectedPostObj) {
       onShowToast("Create or approve a post in AI Studio before scheduling.");
       return;
@@ -354,9 +574,10 @@ export function PostSchedulingSection({
     const matchingPost = posts.find(
       (p) => p.id === selectedPostObj.id || p.title === selectedPostObj.title
     );
-    const createdIds: string[] = [];
+    let savedCount = 0;
+    const normalizedVersion = postVersion.startsWith("V1") ? "V1" : "V2";
 
-    selectedAccounts.forEach((platformId, idx) => {
+    const operations = selectedAccounts.map(async (platformId, idx) => {
       const timeLabel =
         publishMode === "custom"
           ? customPlatformTimes[platformId] || publishingTime
@@ -373,40 +594,58 @@ export function PostSchedulingSection({
       const postId = usePrimary
         ? matchingPost!.id
         : `sched-${Date.now()}-${platformId}-${idx}`;
-      createdIds.push(postId);
 
       if (usePrimary && matchingPost) {
-        onReschedulePost?.(matchingPost.id, when, timezone);
+        const savedOk = await Promise.resolve(
+          onReschedulePost?.(matchingPost.id, when, timezone)
+        );
+        if (savedOk === false) return;
+        savedCount += 1;
         if (targetStatus === "Published" && onPublishPost) {
-          void Promise.resolve(onPublishPost(matchingPost.id)).finally(() => {
+          try {
+            await Promise.resolve(onPublishPost(matchingPost.id));
+          } finally {
             void loadPublishJobs();
-          });
+          }
         }
       } else {
-        onCreatePost({
-          id: postId,
-          title: selectedPostObj.title,
-          caption:
-            matchingPost?.caption ||
-            `Scheduled campaign content for ${selectedPostObj.title}.`,
-          platform: platformId,
-          status: "scheduled",
-          scheduledFor: when,
-          timezone,
-          image: matchingPost?.image || "",
-          tag: matchingPost?.tag || "Campaign",
-        });
+        const savedOk = await Promise.resolve(
+          onCreatePost({
+            id: postId,
+            title: selectedPostObj.title,
+            caption:
+              matchingPost?.caption ||
+              `Scheduled campaign content for ${selectedPostObj.title}.`,
+            platform: platformId,
+            status: "scheduled",
+            scheduledFor: when,
+            timezone,
+            image: matchingPost?.image || "",
+            storageKey: matchingPost?.storageKey || null,
+            aiGenerationId: matchingPost?.aiGenerationId || null,
+            hashtags: matchingPost?.hashtags || [],
+            campaign: matchingPost?.campaign || matchingPost?.tag || "Campaign",
+            tag: matchingPost?.tag || "Campaign",
+            version: normalizedVersion,
+          })
+        );
+        if (savedOk === false) return;
+        savedCount += 1;
         if (targetStatus === "Published" && onPublishPost) {
-          void Promise.resolve(onPublishPost(postId)).finally(() => {
+          try {
+            await Promise.resolve(onPublishPost(postId));
+          } finally {
             void loadPublishJobs();
-          });
+          }
         }
       }
     });
 
-    if (targetStatus !== "Published") {
+    await Promise.all(operations);
+
+    if (targetStatus !== "Published" && savedCount > 0) {
       onShowToast(
-        `Scheduled "${selectedPostObj.title}" across ${createdIds.length} account(s) for ${publishingDate}.`
+        `Scheduled "${selectedPostObj.title}" across ${savedCount} account(s) for ${publishingDate} at ${publishingTime}.`
       );
     }
   };
@@ -728,16 +967,11 @@ export function PostSchedulingSection({
               <label className="block text-[11px] font-semibold text-[#5A534C] mb-1">
                 Publishing Date
               </label>
-              <div className="relative flex items-center rounded-xl border border-[#DFD2C1] bg-white px-3 py-2 focus-within:border-[#590907]">
-                <Calendar size={13} className="text-[#6B655E] shrink-0" />
-                <input
-                  type="text"
-                  value={publishingDate}
-                  onChange={(e) => setPublishingDate(e.target.value)}
-                  aria-label="Publishing Date"
-                  className="w-full bg-transparent pl-2 text-xs text-[#220709] outline-none"
-                />
-              </div>
+              <DatePickerField
+                valueIso={publishingDateIso}
+                onChangeIso={setPublishingDateIso}
+                ariaLabel="Publishing Date"
+              />
             </div>
 
             <div>
@@ -746,21 +980,16 @@ export function PostSchedulingSection({
               </label>
               <div className="relative flex items-center rounded-xl border border-[#DFD2C1] bg-white px-3 py-2 focus-within:border-[#590907]">
                 <Clock size={13} className="text-[#6B655E] shrink-0" />
-                <select
-                  value={publishingTime}
-                  onChange={(e) => setPublishingTime(e.target.value)}
+                <input
+                  type="time"
+                  value={to24HourTime(publishingTime)}
+                  onChange={(e) => {
+                    if (e.target.value) {
+                      setPublishingTime(to12HourTime(e.target.value));
+                    }
+                  }}
                   aria-label="Publishing Time"
-                  className="w-full appearance-none bg-transparent pl-2 pr-6 text-xs text-[#220709] outline-none cursor-pointer"
-                >
-                  {TIME_OPTIONS.map((t) => (
-                    <option key={t} value={t}>
-                      {t}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown
-                  size={13}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#6B655E] pointer-events-none"
+                  className="w-full bg-transparent pl-2 text-xs text-[#220709] outline-none cursor-pointer"
                 />
               </div>
             </div>
@@ -799,22 +1028,20 @@ export function PostSchedulingSection({
                   <label className="block text-[10px] font-bold text-[#4B0807] mb-1">
                     {DEFAULT_ACCOUNT_HANDLES[pid].label} Time
                   </label>
-                  <select
-                    value={customPlatformTimes[pid]}
-                    onChange={(e) =>
+                  <input
+                    type="time"
+                    value={to24HourTime(customPlatformTimes[pid])}
+                    onChange={(e) => {
+                      if (!e.target.value) return;
+                      const formatted = to12HourTime(e.target.value);
                       setCustomPlatformTimes((prev) => ({
                         ...prev,
-                        [pid]: e.target.value,
-                      }))
-                    }
-                    className="w-full rounded-lg border border-[#DFD2C1] bg-[#FCF9F5] px-2.5 py-1.5 text-xs text-[#220709] outline-none"
-                  >
-                    {TIME_OPTIONS.map((t) => (
-                      <option key={t} value={t}>
-                        {t}
-                      </option>
-                    ))}
-                  </select>
+                        [pid]: formatted,
+                      }));
+                    }}
+                    aria-label={`${DEFAULT_ACCOUNT_HANDLES[pid].label} Time`}
+                    className="w-full rounded-lg border border-[#DFD2C1] bg-[#FCF9F5] px-2.5 py-1.5 text-xs text-[#220709] outline-none cursor-pointer"
+                  />
                 </div>
               ))}
             </div>
@@ -825,7 +1052,7 @@ export function PostSchedulingSection({
             <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
-                onClick={() => handleScheduleOrPublish("Scheduled")}
+                onClick={() => void handleScheduleOrPublish("Scheduled")}
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#590907] hover:bg-[#3B0605] text-[#FAF4EB] text-xs font-bold shadow-xs transition-colors cursor-pointer"
               >
                 <Calendar size={13} />
@@ -834,7 +1061,7 @@ export function PostSchedulingSection({
 
               <button
                 type="button"
-                onClick={() => handleScheduleOrPublish("Published")}
+                onClick={() => void handleScheduleOrPublish("Published")}
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl border border-[#DFC9B5] bg-white hover:bg-[#FAF1E4] text-[#4B0807] text-xs font-bold transition-colors cursor-pointer"
               >
                 <Send size={13} />
@@ -845,22 +1072,39 @@ export function PostSchedulingSection({
             <div>
               <button
                 type="button"
-                onClick={() => {
+                onClick={async () => {
                   if (!selectedPostObj) {
                     onShowToast("Create a post before saving a draft.");
                     return;
                   }
-                  onCreatePost({
-                    id: `draft-${Date.now()}`,
-                    title: selectedPostObj.title,
-                    caption: `Saved draft schedule for ${selectedPostObj.title}.`,
-                    platform: selectedAccounts[0] || "instagram",
-                    status: "draft",
-                    scheduledFor: `${publishingDate} · ${publishingTime}`,
-                    image: "",
-                    tag: "Campaign",
-                  });
-                  onShowToast(`Saved "${selectedPostObj.title}" as draft.`);
+                  const matchingPost = posts.find(
+                    (p) =>
+                      p.id === selectedPostObj.id ||
+                      p.title === selectedPostObj.title
+                  );
+                  const savedOk = await Promise.resolve(
+                    onCreatePost({
+                      id: `draft-${Date.now()}`,
+                      title: selectedPostObj.title,
+                      caption:
+                        matchingPost?.caption ||
+                        `Saved draft schedule for ${selectedPostObj.title}.`,
+                      platform: selectedAccounts[0] || matchingPost?.platform || "instagram",
+                      status: "draft",
+                      scheduledFor: `${publishingDate}, ${publishingTime}`,
+                      timezone,
+                      image: matchingPost?.image || "",
+                      storageKey: matchingPost?.storageKey || null,
+                      aiGenerationId: matchingPost?.aiGenerationId || null,
+                      hashtags: matchingPost?.hashtags || [],
+                      campaign: matchingPost?.campaign || matchingPost?.tag || "Campaign",
+                      tag: matchingPost?.tag || "Campaign",
+                      version: postVersion.startsWith("V1") ? "V1" : "V2",
+                    })
+                  );
+                  if (savedOk !== false) {
+                    onShowToast(`Saved "${selectedPostObj.title}" as draft.`);
+                  }
                 }}
                 className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#5A534C] hover:text-[#4B0807] cursor-pointer"
               >
@@ -1278,12 +1522,10 @@ export function PostSchedulingSection({
                 <label className="block text-[11px] font-semibold text-[#5A534C] mb-1">
                   New Publishing Date
                 </label>
-                <input
-                  type="date"
-                  value={rescheduleDate}
-                  onChange={(e) => setRescheduleDate(e.target.value)}
-                  aria-label="New publishing date"
-                  className="w-full rounded-xl border border-[#DFD2C1] bg-white px-3 py-2 text-xs text-[#220709] outline-none focus:border-[#590907]"
+                <DatePickerField
+                  valueIso={rescheduleDate}
+                  onChangeIso={setRescheduleDate}
+                  ariaLabel="New publishing date"
                 />
               </div>
 
@@ -1291,21 +1533,20 @@ export function PostSchedulingSection({
                 <label className="block text-[11px] font-semibold text-[#5A534C] mb-1">
                   New Publishing Time
                 </label>
-                <select
-                  value={rescheduleTime}
-                  onChange={(e) => setRescheduleTime(e.target.value)}
-                  aria-label="New publishing time"
-                  className="w-full rounded-xl border border-[#DFD2C1] bg-white px-3 py-2 text-xs text-[#220709] outline-none focus:border-[#590907] cursor-pointer"
-                >
-                  {!TIME_OPTIONS.includes(rescheduleTime) && (
-                    <option value={rescheduleTime}>{rescheduleTime}</option>
-                  )}
-                  {TIME_OPTIONS.map((t) => (
-                    <option key={t} value={t}>
-                      {t}
-                    </option>
-                  ))}
-                </select>
+                <div className="relative flex items-center rounded-xl border border-[#DFD2C1] bg-white px-3 py-2 focus-within:border-[#590907]">
+                  <Clock size={13} className="text-[#6B655E] shrink-0" />
+                  <input
+                    type="time"
+                    value={to24HourTime(rescheduleTime)}
+                    onChange={(e) => {
+                      if (e.target.value) {
+                        setRescheduleTime(to12HourTime(e.target.value));
+                      }
+                    }}
+                    aria-label="New publishing time"
+                    className="w-full bg-transparent pl-2 text-xs text-[#220709] outline-none cursor-pointer"
+                  />
+                </div>
               </div>
             </div>
 
@@ -1326,12 +1567,22 @@ export function PostSchedulingSection({
               </button>
               <button
                 type="button"
-                onClick={() => {
+                onClick={async () => {
                   const formattedSlot = `${formatIsoDateLabel(rescheduleDate)}, ${rescheduleTime}`;
                   const nextBucket: QueueRowItem["dateBucket"] =
                     rescheduleDate.startsWith("2027")
                       ? "jan_2027"
                       : "nov_dec_2026";
+
+                  const linkedPostId =
+                    rescheduleTarget.sourcePostId ||
+                    posts.find((p) => p.title === rescheduleTarget.title)?.id;
+                  if (linkedPostId) {
+                    const savedOk = await Promise.resolve(
+                      onReschedulePost?.(linkedPostId, formattedSlot, timezone)
+                    );
+                    if (savedOk === false) return;
+                  }
 
                   setQueueOverrides((prev) => ({
                     ...prev,
@@ -1341,13 +1592,6 @@ export function PostSchedulingSection({
                       dateBucket: nextBucket,
                     },
                   }));
-
-                  const linkedPostId =
-                    rescheduleTarget.sourcePostId ||
-                    posts.find((p) => p.title === rescheduleTarget.title)?.id;
-                  if (linkedPostId) {
-                    onReschedulePost?.(linkedPostId, formattedSlot, timezone);
-                  }
 
                   onShowToast(
                     `Rescheduled "${rescheduleTarget.title}" to ${formattedSlot} (Rescheduled).`

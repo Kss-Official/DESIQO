@@ -4,7 +4,13 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { authClient } from "@/lib/auth/client";
-import { clearFastApiTokenCache, fastapiFetch } from "@/lib/api/fastapi";
+import {
+  clearActiveWorkspaceId,
+  clearFastApiTokenCache,
+  fastapiFetch,
+  getActiveWorkspaceId,
+  setActiveWorkspaceId,
+} from "@/lib/api/fastapi";
 import { NotificationsRealtimeBridge } from "@/components/providers/NotificationsRealtimeBridge";
 import type { LiveNotificationRow } from "@/lib/neon/realtime-queries";
 import {
@@ -58,9 +64,75 @@ import {
   OnboardingProfileData,
   PostItem,
   SocialChannelItem,
+  SocialPermissions,
   TIME_RANGE_OPTIONS,
   TimeRangeKey,
+  WorkspaceMembershipItem,
 } from "@/components/dashboard/dashboardData";
+
+type RemoteSocialAccount = {
+  id: PlatformId;
+  startupId?: string | null;
+  name: string;
+  cardTitle: string;
+  description: string;
+  handle?: string;
+  accountName?: string;
+  followers?: number;
+  connected?: boolean;
+  connectionStatus?: "connected" | "disconnected" | "expired" | "error";
+  lastSynced?: string;
+  tokenHealth?: "Active" | "Expiring Soon" | "Expired";
+  oauthConfigured?: boolean;
+  setupMessage?: string;
+  pageName?: string | null;
+  hasPublishTarget?: boolean;
+};
+
+function mapRemoteSocialAccounts(
+  remoteAccounts: RemoteSocialAccount[],
+  isDemoWorkspace: boolean
+): SocialChannelItem[] {
+  return DEFAULT_SOCIAL_ACCOUNTS.map((baseCh) => {
+    const remote = remoteAccounts.find((a) => a.id === baseCh.id);
+    if (!remote) {
+      return isDemoWorkspace
+        ? baseCh
+        : {
+          ...baseCh,
+          handle: "Not connected",
+          subHandle: "Not linked",
+          followers: "0 followers",
+          connected: false,
+          connectionStatus: "disconnected",
+          lastSynced: "Not connected",
+        };
+    }
+    return {
+      ...baseCh,
+      startupId: remote.startupId || null,
+      handle: remote.handle || (isDemoWorkspace ? baseCh.handle : "Not connected"),
+      subHandle:
+        remote.accountName || (isDemoWorkspace ? baseCh.subHandle : "Not linked"),
+      followers:
+        typeof remote.followers === "number" && remote.followers > 0
+          ? `${remote.followers} followers`
+          : remote.connected
+            ? "Connected"
+            : "0 followers",
+      connected: Boolean(remote.connected),
+      connectionStatus:
+        remote.connectionStatus || (remote.connected ? "connected" : "disconnected"),
+      lastSynced:
+        remote.lastSynced || (remote.connected ? "Just synced" : "Not connected"),
+      tokenHealth: remote.tokenHealth,
+      oauthConfigured: remote.oauthConfigured,
+      setupMessage: remote.setupMessage,
+      pageName: remote.pageName || null,
+      hasPublishTarget: Boolean(remote.hasPublishTarget),
+    };
+  });
+}
 
 const CATEGORY_BADGE_STYLE: Record<EventItem["category"], string> = {
   Festival: "bg-[#FAF0E1] text-[#8A5A2B]",
@@ -94,7 +166,17 @@ export default function DashboardPage() {
   const bellMenuRef = useRef<HTMLDivElement>(null);
   const profileMenuRef = useRef<HTMLDivElement>(null);
   const summaryLoadedRef = useRef(false);
+  const socialAccountsLoadedRef = useRef(false);
   const refreshingChannelRef = useRef<PlatformId | null>(null);
+  const [refreshingChannelId, setRefreshingChannelId] =
+    useState<PlatformId | null>(null);
+  const [refreshingAccounts, setRefreshingAccounts] = useState(false);
+  const [socialPermissions, setSocialPermissions] =
+    useState<SocialPermissions | null>(null);
+  const [workspaces, setWorkspaces] = useState<WorkspaceMembershipItem[]>([]);
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
+  const [memberRole, setMemberRole] = useState<"startup_owner" | "startup_member">("startup_owner");
+  const [switchingWorkspace, setSwitchingWorkspace] = useState(false);
 
   const [activeSection, setActiveSection] =
     useState<DashboardSectionId>("dashboard");
@@ -238,6 +320,240 @@ export default function DashboardPage() {
     router.prefetch("/");
   }, [router]);
 
+  type DashboardSummaryPayload = {
+    startupId?: string;
+    workspaces?: WorkspaceMembershipItem[];
+    profile?: OnboardingProfileData | null;
+    posts?: Array<{
+      id: string;
+      title: string;
+      caption?: string;
+      platform: PlatformId;
+      status: PostItem["status"];
+      scheduled_for?: string | null;
+      image_url?: string | null;
+      storage_key?: string | null;
+      ai_generation_id?: string | null;
+      hashtags?: string[];
+      campaign?: string;
+      post_version?: string;
+      views_count?: number;
+      likes_count?: number;
+      comments_count?: number;
+      publish_error?: string | null;
+      external_post_id?: string | null;
+      external_post_url?: string | null;
+      scheduled_at?: string | null;
+      timezone?: string | null;
+      publish_attempts?: number;
+      created_at?: string;
+      updated_at?: string;
+    }>;
+    events?: Array<{
+      id: string;
+      month: string;
+      day: string;
+      title: string;
+      category: EventItem["category"];
+      time: string;
+      description: string;
+      dateIso?: string | null;
+      status?: EventItem["status"];
+    }>;
+    socialAccounts?: RemoteSocialAccount[];
+    socialPermissions?: SocialPermissions | null;
+    memberRole?: "startup_owner" | "startup_member";
+    notifications?: Array<{
+      id: string;
+      title: string;
+      detail: string;
+      category?: NotificationItem["category"];
+      icon_kind?: NotificationItem["iconKind"];
+      unread: boolean;
+    }>;
+    latestImages?: Array<{
+      id: string;
+      title: string;
+      assetType?: string;
+      mimeType?: string;
+      url?: string | null;
+      eventTag?: string;
+      createdAt?: string;
+    }>;
+    settings?: {
+      agentsState?: Record<string, boolean>;
+    };
+  };
+
+  const applyDashboardSummary = useCallback(
+    (summary: DashboardSummaryPayload | null) => {
+      if (!summary) return;
+      summaryLoadedRef.current = true;
+      const demoWorkspace = summary.startupId === "DSQ-STARTUP-0001";
+
+      if (Array.isArray(summary.workspaces)) {
+        setWorkspaces(summary.workspaces);
+      }
+      if (summary.memberRole) {
+        setMemberRole(summary.memberRole);
+      }
+      if (summary.startupId) {
+        setActiveWorkspaceId(summary.startupId, currentUserId);
+      }
+
+      if (summary.profile) {
+        setProfile((prev) => ({
+          ...prev,
+          ...summary.profile,
+          startupId: summary.startupId || summary.profile?.startupId || prev.startupId,
+        }));
+      } else if (demoWorkspace) {
+        setProfile((prev) => ({
+          ...prev,
+          ...BUSINESS_PROFILE_DEFAULTS,
+          brandColors: [...BUSINESS_PROFILE_DEFAULTS.brandColors],
+          preferredPlatforms: [...BUSINESS_PROFILE_DEFAULTS.preferredPlatforms],
+          startupId: summary.startupId || "DSQ-STARTUP-0001",
+        }));
+      } else if (summary.startupId) {
+        setProfile((prev) => ({ ...prev, startupId: summary.startupId }));
+      }
+
+      if (Array.isArray(summary.posts) && summary.posts.length > 0) {
+        setPosts(
+          summary.posts.map((p) => ({
+            id: p.id,
+            title: p.title,
+            caption: p.caption || "",
+            platform: p.platform || "instagram",
+            status: p.status || "pending",
+            scheduledFor: p.scheduled_for || "Unscheduled",
+            image:
+              p.image_url ||
+              (demoWorkspace ? "/images/dashboard/generated-diwali.jpg" : ""),
+            storageKey: p.storage_key || null,
+            aiGenerationId: p.ai_generation_id || null,
+            hashtags: Array.isArray(p.hashtags) ? p.hashtags : [],
+            tag: p.campaign || "Campaign",
+            campaign: p.campaign || "Campaign",
+            version: p.post_version || "V1",
+            viewsCount: Number(p.views_count || 0),
+            likesCount: Number(p.likes_count || 0),
+            commentsCount: Number(p.comments_count || 0),
+            publishError: p.publish_error || null,
+            externalPostId: p.external_post_id || null,
+            externalPostUrl: p.external_post_url || null,
+            scheduledAt: p.scheduled_at || null,
+            timezone: p.timezone || "Asia/Kolkata",
+            publishAttempts: Number(p.publish_attempts || 0),
+            createdAt: p.created_at
+              ? new Date(p.created_at).toLocaleDateString("en-US", {
+                  month: "short",
+                  day: "2-digit",
+                  year: "numeric",
+                })
+              : "Recently",
+            updatedAt: p.updated_at
+              ? new Date(p.updated_at).toLocaleDateString("en-US", {
+                  month: "short",
+                  day: "2-digit",
+                  year: "numeric",
+                })
+              : "Recently",
+          }))
+        );
+      } else {
+        setPosts(demoWorkspace ? INITIAL_POSTS : []);
+      }
+
+      if (Array.isArray(summary.events) && summary.events.length > 0) {
+        setEvents(
+          summary.events.map((ev) => ({
+            id: ev.id,
+            month: ev.month || "EVENT",
+            day: ev.day || "--",
+            title: ev.title,
+            category: ev.category || "Campaign",
+            time: ev.time || "10:00 AM",
+            description: ev.description || "",
+            dateIso: ev.dateIso || undefined,
+            status: ev.status || "upcoming",
+          }))
+        );
+      } else {
+        setEvents(demoWorkspace ? INITIAL_EVENTS : []);
+      }
+
+      if (summary.socialPermissions) {
+        setSocialPermissions(summary.socialPermissions);
+      }
+
+      if (Array.isArray(summary.socialAccounts) && summary.socialAccounts.length > 0) {
+        socialAccountsLoadedRef.current = true;
+        setChannels(mapRemoteSocialAccounts(summary.socialAccounts, demoWorkspace));
+      } else if (demoWorkspace) {
+        setChannels(DEFAULT_SOCIAL_ACCOUNTS);
+      }
+
+      if (Array.isArray(summary.notifications) && summary.notifications.length > 0) {
+        setNotifications(
+          summary.notifications.map((n) => ({
+            id: n.id,
+            title: n.title,
+            detail: n.detail,
+            time: "Synced",
+            unread: Boolean(n.unread),
+            targetSection: "notifications",
+            category: n.category || "events-ai",
+            group: "today",
+            iconKind: n.icon_kind || "ai-ready",
+          }))
+        );
+      } else {
+        setNotifications(demoWorkspace ? INITIAL_NOTIFICATIONS : []);
+      }
+
+      const nonDocImages = Array.isArray(summary.latestImages)
+        ? summary.latestImages.filter((im) => {
+            if (!im.url) return false;
+            const lowerTitle = (im.title || "").toLowerCase();
+            const lowerAssetType = (im.assetType || "").toLowerCase();
+            const lowerMime = (im.mimeType || "").toLowerCase();
+            if (lowerAssetType === "brand asset") return false;
+            if (lowerMime && !lowerMime.startsWith("image/")) return false;
+            if (/\.(pdf|doc|docx|csv|xlsx)$/i.test(lowerTitle)) return false;
+            return true;
+          })
+        : [];
+      if (nonDocImages.length > 0) {
+        setGeneratedImages(
+          nonDocImages.map((im) => ({
+            id: im.id,
+            title: im.title,
+            image: im.url as string,
+            prompt: im.eventTag || "Campaign visual",
+            createdAt: "Uploaded",
+            aspect: "4:3",
+          }))
+        );
+      } else {
+        setGeneratedImages(demoWorkspace ? INITIAL_GENERATED_IMAGES : []);
+      }
+
+      const agentsState = summary.settings?.agentsState;
+      if (agentsState && Object.keys(agentsState).length > 0) {
+        setAgents((prev) =>
+          prev.map((a) =>
+            typeof agentsState[a.id] === "boolean"
+              ? { ...a, active: agentsState[a.id] }
+              : a
+          )
+        );
+      }
+    },
+    [currentUserId]
+  );
+
   useEffect(() => {
     let active = true;
     fastapiFetch("/auth/me")
@@ -246,10 +562,29 @@ export default function DashboardPage() {
         (
           data: {
             startupId?: string;
-            user?: { name?: string | null; email?: string | null };
+            memberRole?: "startup_owner" | "startup_member";
+            workspaces?: WorkspaceMembershipItem[];
+            user?: { id?: string; name?: string | null; email?: string | null };
           } | null
         ) => {
           if (!active || !data?.user) return;
+          const uid = data.user.id || null;
+          setCurrentUserId(uid);
+          if (Array.isArray(data.workspaces)) {
+            setWorkspaces(data.workspaces);
+          }
+          if (data.memberRole) {
+            setMemberRole(data.memberRole);
+          }
+          const storedWs = getActiveWorkspaceId(uid);
+          if (
+            data.startupId &&
+            (!storedWs ||
+              (Array.isArray(data.workspaces) &&
+                !data.workspaces.some((w) => w.startupId === storedWs)))
+          ) {
+            setActiveWorkspaceId(data.startupId, uid);
+          }
           if (data.startupId) {
             try {
               const savedRaw = window.localStorage.getItem(
@@ -274,273 +609,20 @@ export default function DashboardPage() {
           }));
         }
       )
-      .catch(() => {});
+      .catch(() => { });
 
     fastapiFetch("/dashboard/summary")
       .then((res) => (res.ok ? res.json() : null))
-      .then(
-        (
-          summary: {
-            startupId?: string;
-            profile?: OnboardingProfileData | null;
-            posts?: Array<{
-              id: string;
-              title: string;
-              caption?: string;
-              platform: PlatformId;
-              status: PostItem["status"];
-              scheduled_for?: string | null;
-              image_url?: string | null;
-              storage_key?: string | null;
-              ai_generation_id?: string | null;
-              hashtags?: string[];
-              campaign?: string;
-              post_version?: string;
-              views_count?: number;
-              likes_count?: number;
-              comments_count?: number;
-              publish_error?: string | null;
-              external_post_id?: string | null;
-              external_post_url?: string | null;
-              scheduled_at?: string | null;
-              timezone?: string | null;
-              publish_attempts?: number;
-              created_at?: string;
-              updated_at?: string;
-            }>;
-            events?: Array<{
-              id: string;
-              month: string;
-              day: string;
-              title: string;
-              category: EventItem["category"];
-              time: string;
-              description: string;
-              dateIso?: string | null;
-              status?: EventItem["status"];
-            }>;
-            socialAccounts?: Array<{
-              id: PlatformId;
-              name: string;
-              cardTitle: string;
-              description: string;
-              handle?: string;
-              accountName?: string;
-              followers?: number;
-              connected?: boolean;
-              lastSynced?: string;
-              tokenHealth?: "Active" | "Expiring Soon" | "Expired";
-              oauthConfigured?: boolean;
-              setupMessage?: string;
-              pageName?: string | null;
-              hasPublishTarget?: boolean;
-            }>;
-            notifications?: Array<{
-              id: string;
-              title: string;
-              detail: string;
-              category?: NotificationItem["category"];
-              icon_kind?: NotificationItem["iconKind"];
-              unread: boolean;
-            }>;
-            latestImages?: Array<{
-              id: string;
-              title: string;
-              assetType?: string;
-              mimeType?: string;
-              url?: string | null;
-              eventTag?: string;
-              createdAt?: string;
-            }>;
-            settings?: {
-              agentsState?: Record<string, boolean>;
-            };
-          } | null
-        ) => {
-          if (!active || !summary) return;
-          summaryLoadedRef.current = true;
-          const isDemoWorkspace = summary.startupId === "DSQ-STARTUP-0001";
-
-          if (summary.profile) {
-            setProfile((prev) => ({ ...prev, ...summary.profile }));
-          } else if (isDemoWorkspace) {
-            setProfile((prev) => ({
-              ...prev,
-              ...BUSINESS_PROFILE_DEFAULTS,
-              brandColors: [...BUSINESS_PROFILE_DEFAULTS.brandColors],
-              preferredPlatforms: [...BUSINESS_PROFILE_DEFAULTS.preferredPlatforms],
-              startupId: summary.startupId || "DSQ-STARTUP-0001",
-            }));
-          } else if (summary.startupId) {
-            setProfile((prev) => ({ ...prev, startupId: summary.startupId }));
-          }
-
-          if (Array.isArray(summary.posts) && summary.posts.length > 0) {
-            setPosts(
-              summary.posts.map((p) => ({
-                id: p.id,
-                title: p.title,
-                caption: p.caption || "",
-                platform: p.platform || "instagram",
-                status: p.status || "pending",
-                scheduledFor: p.scheduled_for || "Unscheduled",
-                image: p.image_url || (isDemoWorkspace ? "/images/dashboard/generated-diwali.jpg" : ""),
-                storageKey: p.storage_key || null,
-                aiGenerationId: p.ai_generation_id || null,
-                hashtags: Array.isArray(p.hashtags) ? p.hashtags : [],
-                tag: p.campaign || "Campaign",
-                campaign: p.campaign || "Campaign",
-                version: p.post_version || "V1",
-                viewsCount: Number(p.views_count || 0),
-                likesCount: Number(p.likes_count || 0),
-                commentsCount: Number(p.comments_count || 0),
-                publishError: p.publish_error || null,
-                externalPostId: p.external_post_id || null,
-                externalPostUrl: p.external_post_url || null,
-                scheduledAt: p.scheduled_at || null,
-                timezone: p.timezone || "Asia/Kolkata",
-                publishAttempts: Number(p.publish_attempts || 0),
-                createdAt: p.created_at
-                  ? new Date(p.created_at).toLocaleDateString("en-US", {
-                      month: "short",
-                      day: "2-digit",
-                      year: "numeric",
-                    })
-                  : "Recently",
-                updatedAt: p.updated_at
-                  ? new Date(p.updated_at).toLocaleDateString("en-US", {
-                      month: "short",
-                      day: "2-digit",
-                      year: "numeric",
-                    })
-                  : "Recently",
-              }))
-            );
-          } else {
-            setPosts(isDemoWorkspace ? INITIAL_POSTS : []);
-          }
-
-          if (Array.isArray(summary.events) && summary.events.length > 0) {
-            setEvents(
-              summary.events.map((ev) => ({
-                id: ev.id,
-                month: ev.month || "EVENT",
-                day: ev.day || "--",
-                title: ev.title,
-                category: ev.category || "Campaign",
-                time: ev.time || "10:00 AM",
-                description: ev.description || "",
-                dateIso: ev.dateIso || undefined,
-                status: ev.status || "upcoming",
-              }))
-            );
-          } else {
-            setEvents(isDemoWorkspace ? INITIAL_EVENTS : []);
-          }
-
-          if (Array.isArray(summary.socialAccounts) && summary.socialAccounts.length > 0) {
-            setChannels(
-              DEFAULT_SOCIAL_ACCOUNTS.map((baseCh) => {
-                const remote = summary.socialAccounts?.find((a) => a.id === baseCh.id);
-                if (!remote) {
-                  return isDemoWorkspace
-                    ? baseCh
-                    : {
-                        ...baseCh,
-                        handle: "Not connected",
-                        subHandle: "Not linked",
-                        followers: "0 followers",
-                        connected: false,
-                        lastSynced: "Not connected",
-                      };
-                }
-                return {
-                  ...baseCh,
-                  handle: remote.handle || (isDemoWorkspace ? baseCh.handle : "Not connected"),
-                  subHandle: remote.accountName || (isDemoWorkspace ? baseCh.subHandle : "Not linked"),
-                  followers:
-                    typeof remote.followers === "number" && remote.followers > 0
-                      ? `${remote.followers} followers`
-                      : remote.connected
-                        ? "Connected"
-                        : "0 followers",
-                  connected: Boolean(remote.connected),
-                  lastSynced: remote.lastSynced || (remote.connected ? "Just synced" : "Not connected"),
-                  tokenHealth: remote.tokenHealth,
-                  oauthConfigured: remote.oauthConfigured,
-                  setupMessage: remote.setupMessage,
-                  pageName: remote.pageName || null,
-                  hasPublishTarget: Boolean(remote.hasPublishTarget),
-                };
-              })
-            );
-          } else if (isDemoWorkspace) {
-            setChannels(DEFAULT_SOCIAL_ACCOUNTS);
-          }
-
-          if (Array.isArray(summary.notifications) && summary.notifications.length > 0) {
-            setNotifications(
-              summary.notifications.map((n) => ({
-                id: n.id,
-                title: n.title,
-                detail: n.detail,
-                time: "Synced",
-                unread: Boolean(n.unread),
-                targetSection: "notifications",
-                category: n.category || "events-ai",
-                group: "today",
-                iconKind: n.icon_kind || "ai-ready",
-              }))
-            );
-          } else {
-            setNotifications(isDemoWorkspace ? INITIAL_NOTIFICATIONS : []);
-          }
-
-          const nonDocImages = Array.isArray(summary.latestImages)
-            ? summary.latestImages.filter((im) => {
-                if (!im.url) return false;
-                const lowerTitle = (im.title || "").toLowerCase();
-                const lowerAssetType = (im.assetType || "").toLowerCase();
-                const lowerMime = (im.mimeType || "").toLowerCase();
-                if (lowerAssetType === "brand asset") return false;
-                if (lowerMime && !lowerMime.startsWith("image/")) return false;
-                if (/\.(pdf|doc|docx|csv|xlsx)$/i.test(lowerTitle)) return false;
-                return true;
-              })
-            : [];
-          if (nonDocImages.length > 0) {
-            setGeneratedImages(
-              nonDocImages.map((im) => ({
-                id: im.id,
-                title: im.title,
-                image: im.url as string,
-                prompt: im.eventTag || "Campaign visual",
-                createdAt: "Uploaded",
-                aspect: "4:3",
-              }))
-            );
-          } else {
-            setGeneratedImages(isDemoWorkspace ? INITIAL_GENERATED_IMAGES : []);
-          }
-
-          const agentsState = summary.settings?.agentsState;
-          if (agentsState && Object.keys(agentsState).length > 0) {
-            setAgents((prev) =>
-              prev.map((a) =>
-                typeof agentsState[a.id] === "boolean"
-                  ? { ...a, active: agentsState[a.id] }
-                  : a
-              )
-            );
-          }
-        }
-      )
-      .catch(() => {});
+      .then((summary: DashboardSummaryPayload | null) => {
+        if (!active || !summary) return;
+        applyDashboardSummary(summary);
+      })
+      .catch(() => { });
 
     return () => {
       active = false;
     };
-  }, []);
+  }, [applyDashboardSummary]);
 
   useEffect(() => {
     let active = true;
@@ -551,7 +633,7 @@ export default function DashboardPage() {
           setLiveAnalytics(data);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
     return () => {
       active = false;
     };
@@ -588,6 +670,51 @@ export default function DashboardPage() {
     []
   );
 
+  const refreshSocialAccounts = useCallback(
+    async (options?: { retries?: number; showSuccessToast?: boolean }) => {
+      const maxRetries = options?.retries ?? 0;
+      setRefreshingAccounts(true);
+      try {
+        for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+          try {
+            const res = await fastapiFetch("/social/accounts");
+            if (res.ok) {
+              const data = (await res.json().catch(() => null)) as {
+                startupId?: string;
+                accounts?: RemoteSocialAccount[];
+                permissions?: SocialPermissions | null;
+              } | null;
+              if (data?.permissions) {
+                setSocialPermissions(data.permissions);
+              }
+              if (Array.isArray(data?.accounts)) {
+                socialAccountsLoadedRef.current = true;
+                const demo = (data.startupId || "") === "DSQ-STARTUP-0001";
+                setChannels(mapRemoteSocialAccounts(data.accounts, demo));
+                if (options?.showSuccessToast) {
+                  setToastMessage("Social account status refreshed.");
+                }
+                return true;
+              }
+            }
+          } catch {
+            // Retry below when attempts remain
+          }
+          if (attempt < maxRetries) {
+            await new Promise((r) => setTimeout(r, 450 * (attempt + 1)));
+          }
+        }
+        if (options?.showSuccessToast) {
+          setToastMessage("Could not refresh social accounts right now.");
+        }
+        return false;
+      } finally {
+        setRefreshingAccounts(false);
+      }
+    },
+    []
+  );
+
   useEffect(() => {
     const timer = window.setTimeout(() => {
       try {
@@ -600,16 +727,32 @@ export default function DashboardPage() {
         const sectionParam = params.get("section") as DashboardSectionId | null;
         if (sectionParam) {
           setActiveSection(sectionParam);
+          try {
+            window.sessionStorage.setItem("desiqo_dashboard_section", sectionParam);
+          } catch {
+            // Ignore storage write errors
+          }
+        } else {
+          const savedSection = window.sessionStorage.getItem(
+            "desiqo_dashboard_section"
+          ) as DashboardSectionId | null;
+          if (savedSection) {
+            setActiveSection(savedSection);
+          }
         }
         const oauthStatus = params.get("oauth");
         const oauthPlatform = params.get("platform");
+        const oauthReason = params.get("reason");
+        const hasOauthReturn = Boolean(oauthStatus && oauthPlatform);
         if (oauthStatus && oauthPlatform) {
           setToastMessage(
             oauthStatus === "success"
               ? `${oauthPlatform.toUpperCase()} account connected securely via OAuth.`
               : oauthStatus === "setup_required"
                 ? `${oauthPlatform.toUpperCase()} OAuth requires platform app credentials in backend env.`
-                : `${oauthPlatform.toUpperCase()} OAuth error (${params.get("reason") || "failed"}).`
+                : oauthReason === "instagram_already_connected"
+                  ? "This Instagram account is already connected to another workspace. Ask your workspace Admin/Owner to add you as a team member to share it."
+                  : `${oauthPlatform.toUpperCase()} OAuth error (${oauthReason || "failed"}).`
           );
         }
         if (
@@ -630,11 +773,23 @@ export default function DashboardPage() {
           window.history.replaceState(null, "", nextUrl);
         }
 
-        const savedSection = window.sessionStorage.getItem(
-          "desiqo_dashboard_section"
-        ) as DashboardSectionId | null;
-        if (savedSection) {
-          setActiveSection(savedSection);
+        if (oauthStatus === "success") {
+          try {
+            const rawSaved = window.localStorage.getItem("desiqo_onboarding_profile");
+            if (rawSaved) {
+              const parsed = JSON.parse(rawSaved) as OnboardingProfileData;
+              if (parsed.connectedAccounts) {
+                delete parsed.connectedAccounts;
+                window.localStorage.setItem(
+                  "desiqo_onboarding_profile",
+                  JSON.stringify(parsed)
+                );
+              }
+            }
+          } catch {
+            // Ignore localStorage cleanup errors
+          }
+          void refreshSocialAccounts({ retries: 2 });
         }
 
         const savedProfileRaw = window.localStorage.getItem(
@@ -678,20 +833,25 @@ export default function DashboardPage() {
 
         if (Object.keys(merged).length > 0) {
           setProfile((prev) => ({ ...prev, ...merged }));
-          if (!summaryLoadedRef.current && merged.connectedAccounts) {
+          if (
+            !summaryLoadedRef.current &&
+            !socialAccountsLoadedRef.current &&
+            !hasOauthReturn &&
+            merged.connectedAccounts
+          ) {
             setChannels((prev) =>
               prev.map((ch) => {
                 const handle = merged.connectedAccounts?.[ch.id];
                 return handle
                   ? { ...ch, connected: true, handle, lastSynced: "Connected" }
                   : {
-                      ...ch,
-                      connected: false,
-                      handle: "Not connected",
-                      subHandle: "Not linked",
-                      followers: "0 followers",
-                      lastSynced: "Not connected",
-                    };
+                    ...ch,
+                    connected: false,
+                    handle: "Not connected",
+                    subHandle: "Not linked",
+                    followers: "0 followers",
+                    lastSynced: "Not connected",
+                  };
               })
             );
           }
@@ -702,7 +862,7 @@ export default function DashboardPage() {
     }, 0);
 
     return () => window.clearTimeout(timer);
-  }, []);
+  }, [refreshSocialAccounts]);
 
   useEffect(() => {
     const handlePointerDown = (e: PointerEvent) => {
@@ -731,11 +891,11 @@ export default function DashboardPage() {
     };
   }, []);
 
-  const showToast = (msg: string) => {
+  const showToast = (msg: string, durationMs = 3000) => {
     setToastMessage(msg);
     setTimeout(() => {
       setToastMessage((cur) => (cur === msg ? null : cur));
-    }, 3000);
+    }, durationMs);
   };
 
   const handleSaveProfile = (next: OnboardingProfileData) => {
@@ -751,7 +911,7 @@ export default function DashboardPage() {
     fastapiFetch("/profile", {
       method: "PUT",
       body: JSON.stringify(next),
-    }).catch(() => {});
+    }).catch(() => { });
   };
 
   const handleUpdatePostStatus = (
@@ -768,7 +928,7 @@ export default function DashboardPage() {
     fastapiFetch("/posts", {
       method: "PATCH",
       body: JSON.stringify({ id: postId, status: nextStatus }),
-    }).catch(() => {});
+    }).catch(() => { });
     showToast(`Post status updated to ${nextStatus}.`);
   };
 
@@ -807,15 +967,15 @@ export default function DashboardPage() {
           prev.map((p) =>
             p.id === postId
               ? {
-                  ...p,
-                  status: "published",
-                  scheduledFor: srv?.scheduled_for || "Published just now",
-                  externalPostId: data.externalPostId || srv?.external_post_id || p.externalPostId || null,
-                  externalPostUrl: data.externalPostUrl || srv?.external_post_url || p.externalPostUrl || null,
-                  publishError: null,
-                  publishAttempts: srv?.publish_attempts ?? (p.publishAttempts || 0) + 1,
-                  updatedAt: shortDateToday,
-                }
+                ...p,
+                status: "published",
+                scheduledFor: srv?.scheduled_for || "Published just now",
+                externalPostId: data.externalPostId || srv?.external_post_id || p.externalPostId || null,
+                externalPostUrl: data.externalPostUrl || srv?.external_post_url || p.externalPostUrl || null,
+                publishError: null,
+                publishAttempts: srv?.publish_attempts ?? (p.publishAttempts || 0) + 1,
+                updatedAt: shortDateToday,
+              }
               : p
           )
         );
@@ -829,19 +989,19 @@ export default function DashboardPage() {
           prev.map((p) =>
             p.id === postId
               ? {
-                  ...p,
-                  status: (nextStatus || (!res.ok && res.status >= 429 ? "failed" : p.status)) as PostItem["status"],
-                  publishError: data?.post?.publish_error ?? data?.detail ?? data?.message ?? p.publishError,
-                  updatedAt: shortDateToday,
-                }
+                ...p,
+                status: (nextStatus || (!res.ok && res.status >= 429 ? "failed" : p.status)) as PostItem["status"],
+                publishError: data?.post?.publish_error ?? data?.detail ?? data?.message ?? p.publishError,
+                updatedAt: shortDateToday,
+              }
               : p
           )
         );
       }
       showToast(
         data?.message ||
-          data?.detail ||
-          "Setup required: Connect a social media account with OAuth credentials before publishing."
+        data?.detail ||
+        "Setup required: Connect a social media account with OAuth credentials before publishing."
       );
     } catch {
       showToast("Failed to reach publishing service.");
@@ -852,39 +1012,72 @@ export default function DashboardPage() {
     setPosts((prev) => prev.filter((p) => p.id !== postId));
     fastapiFetch(`/posts?id=${encodeURIComponent(postId)}`, {
       method: "DELETE",
-    }).catch(() => {});
+    }).catch(() => { });
   };
 
-  const handleReschedulePost = (
+  const handleReschedulePost = async (
     postId: string,
     scheduledFor: string,
     timezone?: string,
     scheduledAt?: string
-  ) => {
+  ): Promise<boolean> => {
     setPosts((prev) =>
       prev.map((p) =>
         p.id === postId
           ? {
-              ...p,
-              status: "scheduled",
-              scheduledFor,
-              timezone: timezone || p.timezone,
-              scheduledAt: scheduledAt || p.scheduledAt,
-              updatedAt: shortDateToday,
-            }
+            ...p,
+            status: "scheduled",
+            scheduledFor,
+            timezone: timezone || p.timezone,
+            scheduledAt: scheduledAt || p.scheduledAt,
+            updatedAt: shortDateToday,
+          }
           : p
       )
     );
-    fastapiFetch("/posts", {
-      method: "PATCH",
-      body: JSON.stringify({
-        id: postId,
-        status: "scheduled",
-        scheduledFor,
-        ...(timezone ? { timezone } : {}),
-        ...(scheduledAt ? { scheduledAt } : {}),
-      }),
-    }).catch(() => {});
+    try {
+      const res = await fastapiFetch("/posts", {
+        method: "PATCH",
+        body: JSON.stringify({
+          id: postId,
+          status: "scheduled",
+          scheduledFor,
+          ...(timezone ? { timezone } : {}),
+          ...(scheduledAt ? { scheduledAt } : {}),
+        }),
+      });
+      if (!res.ok) {
+        showToast("Could not save updated schedule to backend.");
+        return false;
+      }
+      const data = (await res.json().catch(() => null)) as {
+        post?: {
+          scheduled_for?: string;
+          scheduled_at?: string | null;
+          timezone?: string;
+          status?: PostItem["status"];
+        };
+      } | null;
+      if (data?.post) {
+        setPosts((prev) =>
+          prev.map((p) =>
+            p.id === postId
+              ? {
+                ...p,
+                status: data.post?.status || p.status,
+                scheduledFor: data.post?.scheduled_for || p.scheduledFor,
+                scheduledAt: data.post?.scheduled_at ?? p.scheduledAt,
+                timezone: data.post?.timezone || p.timezone,
+              }
+              : p
+          )
+        );
+      }
+      return true;
+    } catch {
+      showToast("Could not save updated schedule to backend.");
+      return false;
+    }
   };
 
   const formatSyncTimestamp = () => {
@@ -948,7 +1141,7 @@ export default function DashboardPage() {
       }
       showToast(
         data.message ||
-          `Setup required: Configure OAuth credentials for ${target.name}.`
+        `Setup required: Configure OAuth credentials for ${target.name}.`
       );
     } catch {
       showToast(`Failed to start ${target.name} OAuth flow.`);
@@ -959,6 +1152,7 @@ export default function DashboardPage() {
     const target = channels.find((ch) => ch.id === id);
     if (!target || refreshingChannelRef.current === id) return;
     refreshingChannelRef.current = id;
+    setRefreshingChannelId(id);
     try {
       const res = await fastapiFetch(`/social/oauth/${id}/refresh`, {
         method: "POST",
@@ -968,6 +1162,7 @@ export default function DashboardPage() {
         refreshed?: boolean;
         reauthRequired?: boolean;
         setupRequired?: boolean;
+        missingEnvVars?: string[];
         authorizationUrl?: string;
         message?: string;
         detail?: string;
@@ -977,18 +1172,58 @@ export default function DashboardPage() {
           connected?: boolean;
         };
       } | null;
+
+      if (res.status === 401) {
+        showToast(
+          data?.detail ||
+          `Your session expired. Please sign in again to refresh ${target.name} tokens.`,
+          6000
+        );
+        return;
+      }
+      if (res.status === 403) {
+        showToast(
+          data?.detail ||
+          `Workspace owner access is required to refresh ${target.name} OAuth tokens.`,
+          6000
+        );
+        return;
+      }
+      if (res.status >= 500) {
+        showToast(
+          data?.detail ||
+          data?.message ||
+          `${target.name} token refresh failed due to a backend/database error (HTTP ${res.status}). Please retry.`,
+          6000
+        );
+        return;
+      }
       if (!res.ok || !data) {
         showToast(
-          data?.detail || data?.message || `Failed to refresh ${target.name} token.`
+          data?.detail ||
+          data?.message ||
+          `Failed to refresh ${target.name} token (HTTP ${res.status}).`,
+          6000
         );
         return;
       }
       if (data.reauthRequired && data.authorizationUrl) {
+        showToast(`Redirecting to ${target.name} authorization...`, 4000);
         window.location.assign(data.authorizationUrl);
         return;
       }
       if (data.setupRequired) {
-        showToast(data.message || `Setup required to refresh ${target.name} token.`);
+        const missingList =
+          Array.isArray(data.missingEnvVars) && data.missingEnvVars.length > 0
+            ? data.missingEnvVars.join(" and ")
+            : "";
+        showToast(
+          data.message ||
+          (missingList
+            ? `Setup required: Configure ${missingList} to refresh ${target.name} tokens.`
+            : `Setup required to refresh ${target.name} token.`),
+          6000
+        );
         return;
       }
       if (data.refreshed) {
@@ -998,24 +1233,31 @@ export default function DashboardPage() {
           prev.map((ch) =>
             ch.id === id
               ? {
-                  ...ch,
-                  connected: data.account?.connected ?? ch.connected,
-                  lastSynced: refreshedAt,
-                  tokenHealth: nextHealth,
-                }
+                ...ch,
+                connected: data.account?.connected ?? ch.connected,
+                lastSynced: refreshedAt,
+                tokenHealth: nextHealth,
+              }
               : ch
           )
         );
         showToast(`${target.name} OAuth access token refreshed securely.`);
         return;
       }
-      showToast(data.message || `Could not refresh ${target.name} token.`);
+      showToast(
+        data.message || `Could not refresh ${target.name} token.`,
+        6000
+      );
     } catch {
-      showToast(`Failed to refresh ${target.name} token.`);
+      showToast(
+        `Network or server error while refreshing ${target.name} token. Please retry.`,
+        6000
+      );
     } finally {
       if (refreshingChannelRef.current === id) {
         refreshingChannelRef.current = null;
       }
+      setRefreshingChannelId((cur) => (cur === id ? null : cur));
     }
   };
 
@@ -1045,16 +1287,16 @@ export default function DashboardPage() {
           prev.map((ch) =>
             ch.id === id
               ? {
-                  ...ch,
-                  handle: data.account?.handle || ch.handle,
-                  subHandle: data.account?.accountName || ch.subHandle,
-                  followers:
-                    typeof data.account?.followers === "number" && data.account.followers > 0
-                      ? `${data.account.followers} followers`
-                      : ch.followers,
-                  lastSynced: data.account?.lastSynced || formatSyncTimestamp(),
-                  tokenHealth: data.account?.tokenHealth || "Active",
-                }
+                ...ch,
+                handle: data.account?.handle || ch.handle,
+                subHandle: data.account?.accountName || ch.subHandle,
+                followers:
+                  typeof data.account?.followers === "number" && data.account.followers > 0
+                    ? `${data.account.followers} followers`
+                    : ch.followers,
+                lastSynced: data.account?.lastSynced || formatSyncTimestamp(),
+                tokenHealth: data.account?.tokenHealth || "Active",
+              }
               : ch
           )
         );
@@ -1063,7 +1305,7 @@ export default function DashboardPage() {
       }
       showToast(
         data?.message ||
-          `Setup required: Configure OAuth credentials to sync live ${target.name} metrics.`
+        `Setup required: Configure OAuth credentials to sync live ${target.name} metrics.`
       );
     } catch {
       showToast(`Failed to sync ${target.name} account.`);
@@ -1079,7 +1321,7 @@ export default function DashboardPage() {
       fastapiFetch("/settings", {
         method: "PUT",
         body: JSON.stringify({ agentsState }),
-      }).catch(() => {});
+      }).catch(() => { });
       return next;
     });
   };
@@ -1107,7 +1349,7 @@ export default function DashboardPage() {
         setGenerateModalOpen(false);
         showToast(
           data.message ||
-            "Setup required: Configure Gemini, OpenAI, or Neon AI Gateway credentials to generate visuals."
+          "Setup required: Configure Gemini, OpenAI, or Neon AI Gateway credentials to generate visuals."
         );
         return;
       }
@@ -1135,9 +1377,56 @@ export default function DashboardPage() {
     }
   };
 
+  const handleSwitchWorkspace = async (nextStartupId: string) => {
+    if (!nextStartupId || nextStartupId === profile.startupId || switchingWorkspace) {
+      return;
+    }
+    const targetWs = workspaces.find((w) => w.startupId === nextStartupId);
+    if (!targetWs) return;
+
+    setSwitchingWorkspace(true);
+    setActiveWorkspaceId(nextStartupId, currentUserId);
+    try {
+      window.localStorage.removeItem("desiqo_onboarding_profile");
+      window.localStorage.removeItem("desiqo_onboarding_draft");
+    } catch {
+      // Ignore storage cleanup errors
+    }
+
+    try {
+      const [summaryRes, analyticsRes] = await Promise.all([
+        fastapiFetch("/dashboard/summary"),
+        fastapiFetch(`/analytics?range=${encodeURIComponent(timeRange)}`),
+      ]);
+      if (summaryRes.ok) {
+        const summary = (await summaryRes.json().catch(() => null)) as DashboardSummaryPayload | null;
+        if (summary) {
+          applyDashboardSummary(summary);
+        }
+      }
+      if (analyticsRes.ok) {
+        const analyticsData = await analyticsRes.json().catch(() => null);
+        if (analyticsData) {
+          setLiveAnalytics(analyticsData);
+        }
+      }
+      await refreshSocialAccounts({ retries: 1 });
+      setToastMessage(
+        `Switched workspace to ${targetWs.name} (${
+          targetWs.memberRole === "startup_member" ? "Team Member" : "Owner"
+        }).`
+      );
+    } catch {
+      showToast("Failed to switch workspace. Please retry.");
+    } finally {
+      setSwitchingWorkspace(false);
+    }
+  };
+
   const handleLogout = async () => {
     clearFastApiTokenCache();
-    await authClient.signOut().catch(() => {});
+    clearActiveWorkspaceId();
+    await authClient.signOut().catch(() => { });
     try {
       window.sessionStorage.removeItem("desiqo_signup_user");
       window.sessionStorage.removeItem("desiqo_dashboard_section");
@@ -1359,7 +1648,7 @@ export default function DashboardPage() {
       <div className="flex-1 min-w-0 flex flex-col h-full overflow-hidden">
         {/* Top Application Header */}
         <header className="relative z-30 h-14 shrink-0 w-full min-w-0 bg-[#FBF7F1] border-b border-[#EFE4D6] px-4 sm:px-6 lg:px-7 flex items-center justify-between gap-3">
-          {/* Left: Mobile Menu Button */}
+          {/* Left: Mobile Menu Button + Multi-Workspace Switcher */}
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
@@ -1369,6 +1658,26 @@ export default function DashboardPage() {
             >
               <Menu size={18} />
             </button>
+
+            {workspaces.length > 1 && (
+              <div className="flex items-center gap-2 rounded-full border border-[#E2D3BE] bg-white px-3 py-1.5 shadow-2xs min-w-0 max-w-[260px] sm:max-w-[340px]">
+                <Building2 size={14} className="text-[#590907] shrink-0" />
+                <select
+                  aria-label="Active workspace"
+                  disabled={switchingWorkspace}
+                  value={profile.startupId || workspaces[0]?.startupId || ""}
+                  onChange={(e) => void handleSwitchWorkspace(e.target.value)}
+                  className="min-w-0 bg-transparent text-xs font-bold text-[#4B0807] outline-none cursor-pointer truncate pr-1"
+                >
+                  {workspaces.map((ws) => (
+                    <option key={ws.startupId} value={ws.startupId}>
+                      {ws.name} (
+                      {ws.memberRole === "startup_member" ? "Team Member" : "Owner"})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
           </div>
 
           {/* Right: Notification Bell & Profile Menu */}
@@ -1426,7 +1735,7 @@ export default function DashboardPage() {
                                 startupId: profile.startupId || "DSQ-STARTUP-0001",
                                 markAllRead: true,
                               }),
-                            }).catch(() => {});
+                            }).catch(() => { });
                             showToast("All notifications marked as read.");
                           }}
                           className="text-[11px] font-bold text-[#590907] hover:underline cursor-pointer"
@@ -1459,7 +1768,7 @@ export default function DashboardPage() {
                           fastapiFetch("/notifications", {
                             method: "PATCH",
                             body: JSON.stringify({ id: item.id, unread: false }),
-                          }).catch(() => {});
+                          }).catch(() => { });
                           navigateSection(item.targetSection);
                         }}
                         className="w-full text-left px-4 py-3 hover:bg-[#FCF8F2] transition-colors flex items-start gap-2.5 cursor-pointer"
@@ -1519,7 +1828,9 @@ export default function DashboardPage() {
                   <p className="text-xs font-bold text-[#4B0807] truncate">
                     {ownerDisplayName}
                   </p>
-                  <p className="text-[10px] text-[#7A7269]">Company Admin</p>
+                  <p className="text-[10px] text-[#7A7269]">
+                    {memberRole === "startup_member" ? "Team Member" : "Company Admin"}
+                  </p>
                 </div>
                 <ChevronDown
                   size={14}
@@ -1597,23 +1908,29 @@ export default function DashboardPage() {
                 profile={profile}
                 onSaveProfile={handleSaveProfile}
                 channels={channels}
+                socialPermissions={socialPermissions}
+                onRefreshAccounts={() =>
+                  void refreshSocialAccounts({ retries: 1, showSuccessToast: true })
+                }
+                refreshingAccounts={refreshingAccounts}
                 onToggleChannel={handleToggleChannel}
                 onRefreshChannelToken={handleRefreshChannelToken}
+                refreshingChannelId={refreshingChannelId}
                 onSyncChannel={handleSyncChannel}
                 posts={posts}
                 onUpdatePostStatus={handleUpdatePostStatus}
                 onPublishPost={handlePublishPost}
-                onCreatePost={(newPost) => {
+                onCreatePost={async (newPost) => {
                   setPosts((prev) => {
                     const exists = prev.some((p) => p.id === newPost.id);
                     if (exists) {
                       return prev.map((p) =>
                         p.id === newPost.id
                           ? {
-                              ...p,
-                              ...newPost,
-                              updatedAt: shortDateToday,
-                            }
+                            ...p,
+                            ...newPost,
+                            updatedAt: shortDateToday,
+                          }
                           : p
                       );
                     }
@@ -1628,25 +1945,59 @@ export default function DashboardPage() {
                       ...prev,
                     ];
                   });
-                  fastapiFetch("/posts", {
-                    method: "POST",
-                    body: JSON.stringify({
-                      id: newPost.id,
-                      ...(profile.startupId ? { startupId: profile.startupId } : {}),
-                      title: newPost.title,
-                      platform: newPost.platform,
-                      status: newPost.status,
-                      caption: newPost.caption || "",
-                      scheduledFor: newPost.scheduledFor || null,
-                      scheduledAt: newPost.scheduledAt || null,
-                      timezone: newPost.timezone || "Asia/Kolkata",
-                      imageUrl: newPost.image || null,
-                      storageKey: newPost.storageKey || null,
-                      aiGenerationId: newPost.aiGenerationId || null,
-                      hashtags: newPost.hashtags || [],
-                      campaign: newPost.campaign || newPost.tag || "Campaign",
-                    }),
-                  }).catch(() => {});
+                  try {
+                    const res = await fastapiFetch("/posts", {
+                      method: "POST",
+                      body: JSON.stringify({
+                        id: newPost.id,
+                        ...(profile.startupId ? { startupId: profile.startupId } : {}),
+                        title: newPost.title,
+                        platform: newPost.platform,
+                        status: newPost.status,
+                        caption: newPost.caption || "",
+                        scheduledFor: newPost.scheduledFor || null,
+                        scheduledAt: newPost.scheduledAt || null,
+                        timezone: newPost.timezone || "Asia/Kolkata",
+                        imageUrl: newPost.image || null,
+                        storageKey: newPost.storageKey || null,
+                        aiGenerationId: newPost.aiGenerationId || null,
+                        hashtags: newPost.hashtags || [],
+                        campaign: newPost.campaign || newPost.tag || "Campaign",
+                        postVersion: newPost.version || "V1",
+                      }),
+                    });
+                    if (!res.ok) {
+                      showToast("Could not save scheduled post to backend.");
+                      return false;
+                    }
+                    const data = (await res.json().catch(() => null)) as {
+                      post?: {
+                        scheduled_for?: string;
+                        scheduled_at?: string | null;
+                        timezone?: string;
+                        status?: PostItem["status"];
+                      };
+                    } | null;
+                    if (data?.post) {
+                      setPosts((prev) =>
+                        prev.map((p) =>
+                          p.id === newPost.id
+                            ? {
+                              ...p,
+                              status: data.post?.status || p.status,
+                              scheduledFor: data.post?.scheduled_for || p.scheduledFor,
+                              scheduledAt: data.post?.scheduled_at ?? p.scheduledAt,
+                              timezone: data.post?.timezone || p.timezone,
+                            }
+                            : p
+                        )
+                      );
+                    }
+                    return true;
+                  } catch {
+                    showToast("Could not save scheduled post to backend.");
+                    return false;
+                  }
                 }}
                 onDeletePost={handleDeletePost}
                 onReschedulePost={handleReschedulePost}
@@ -1656,12 +2007,12 @@ export default function DashboardPage() {
                     const isRealParsedEvent = !ev.title.startsWith("Calendar Schedule (");
                     const cleaned = isRealParsedEvent
                       ? prev.filter(
-                          (item) =>
-                            !(
-                              item.id.startsWith("evt-doc-") &&
-                              item.title.startsWith("Calendar Schedule (")
-                            )
-                        )
+                        (item) =>
+                          !(
+                            item.id.startsWith("evt-doc-") &&
+                            item.title.startsWith("Calendar Schedule (")
+                          )
+                      )
                       : prev;
                     const withoutDup = cleaned.filter((item) => item.id !== ev.id);
                     return [ev, ...withoutDup];
@@ -1670,7 +2021,7 @@ export default function DashboardPage() {
                     fastapiFetch("/events", {
                       method: "POST",
                       body: JSON.stringify(ev),
-                    }).catch(() => {});
+                    }).catch(() => { });
                   }
                 }}
                 images={generatedImages}
@@ -1688,7 +2039,7 @@ export default function DashboardPage() {
                       ...(profile.startupId ? { startupId: profile.startupId } : {}),
                       markAllRead: true,
                     }),
-                  }).catch(() => {});
+                  }).catch(() => { });
                   showToast("All notifications marked as read.");
                 }}
                 onToggleNotificationRead={(id, unread) => {
@@ -1698,13 +2049,13 @@ export default function DashboardPage() {
                   fastapiFetch("/notifications", {
                     method: "PATCH",
                     body: JSON.stringify({ id, unread }),
-                  }).catch(() => {});
+                  }).catch(() => { });
                 }}
                 onDismissNotification={(id) => {
                   setNotifications((prev) => prev.filter((n) => n.id !== id));
                   fastapiFetch(`/notifications?id=${encodeURIComponent(id)}`, {
                     method: "DELETE",
-                  }).catch(() => {});
+                  }).catch(() => { });
                 }}
                 onNavigate={navigateSection}
                 onOpenCreator={(initial) => {
@@ -1837,9 +2188,8 @@ export default function DashboardPage() {
 
                               <div className="mt-2 pt-1.5 border-t border-[#F4ECE0] flex items-center gap-1.5 text-[11px] font-semibold">
                                 <span
-                                  className={`w-1.5 h-1.5 rounded-full ${
-                                    agent.active ? "bg-emerald-500" : "bg-amber-500"
-                                  }`}
+                                  className={`w-1.5 h-1.5 rounded-full ${agent.active ? "bg-emerald-500" : "bg-amber-500"
+                                    }`}
                                 />
                                 <span
                                   className={

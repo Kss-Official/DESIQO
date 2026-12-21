@@ -11,6 +11,20 @@ def get_me(
     ctx: ServerAuthContext = Depends(require_startup_context),
 ):
     response.headers["Cache-Control"] = "no-store"
+    workspaces = (
+        list(ctx.workspaces)
+        if ctx.workspaces
+        else [
+            {
+                "startupId": ctx.startup_id,
+                "name": "",
+                "industry": "",
+                "status": "Active",
+                "memberRole": ctx.member_role,
+                "isCurrent": True,
+            }
+        ]
+    )
     return {
         "user": {
             "id": ctx.user.id,
@@ -22,4 +36,5 @@ def get_me(
         "isPlatformAdmin": ctx.is_platform_admin,
         "startupId": ctx.startup_id,
         "memberRole": ctx.member_role,
+        "workspaces": workspaces,
     }

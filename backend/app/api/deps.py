@@ -1,4 +1,5 @@
-from fastapi import Depends, HTTPException, status
+from typing import Optional
+from fastapi import Depends, Header, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from app.core.security import VerifiedJwtUser, verify_neon_auth_token
 from app.services.tenancy_service import ServerAuthContext, ensure_user_provisioned
@@ -25,8 +26,18 @@ def get_current_user(
 
 def require_startup_context(
     user: VerifiedJwtUser = Depends(get_current_user),
+    x_desiqo_workspace: Optional[str] = Header(default=None, alias="X-Desiqo-Workspace"),
 ) -> ServerAuthContext:
-    ctx = ensure_user_provisioned(user)
+    requested_workspace = (
+        x_desiqo_workspace.strip()
+        if isinstance(x_desiqo_workspace, str) and x_desiqo_workspace.strip()
+        else None
+    )
+    ctx = (
+        ensure_user_provisioned(user, requested_startup_id=requested_workspace)
+        if requested_workspace is not None
+        else ensure_user_provisioned(user)
+    )
     if not ctx.startup_id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,

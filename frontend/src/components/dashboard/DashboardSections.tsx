@@ -35,6 +35,7 @@ import {
   OnboardingProfileData,
   PostItem,
   SocialChannelItem,
+  SocialPermissions,
   TimeRangeKey,
 } from "./dashboardData";
 
@@ -45,20 +46,24 @@ interface SectionViewProps {
   profile: OnboardingProfileData;
   onSaveProfile: (next: OnboardingProfileData) => void;
   channels: SocialChannelItem[];
+  socialPermissions?: SocialPermissions | null;
+  onRefreshAccounts?: () => void;
+  refreshingAccounts?: boolean;
   onToggleChannel: (id: PlatformId, handle?: string) => void;
   onRefreshChannelToken?: (id: PlatformId) => void;
+  refreshingChannelId?: PlatformId | null;
   onSyncChannel?: (id: PlatformId) => void;
   posts: PostItem[];
   onUpdatePostStatus: (postId: string, nextStatus: PostItem["status"]) => void;
   onPublishPost?: (postId: string) => Promise<void> | void;
-  onCreatePost: (post: PostItem) => void;
+  onCreatePost: (post: PostItem) => Promise<boolean | void> | boolean | void;
   onDeletePost?: (postId: string) => void;
   onReschedulePost?: (
     postId: string,
     scheduledFor: string,
     timezone?: string,
     scheduledAt?: string
-  ) => void;
+  ) => Promise<boolean | void> | boolean | void;
   events: EventItem[];
   onAddEvent: (ev: EventItem, options?: { skipPersist?: boolean }) => void;
   images: GeneratedImageItem[];
@@ -143,8 +148,12 @@ export function DashboardSecondarySection({
   profile,
   onSaveProfile,
   channels,
+  socialPermissions = null,
+  onRefreshAccounts,
+  refreshingAccounts = false,
   onToggleChannel,
   onRefreshChannelToken,
+  refreshingChannelId = null,
   onSyncChannel,
   posts,
   onUpdatePostStatus,
@@ -212,8 +221,17 @@ export function DashboardSecondarySection({
   }
 
   if (activeSection === "social-accounts") {
+    const canManageAccounts = socialPermissions?.canConnect ?? true;
+    const canRefreshAccounts = socialPermissions?.canRefresh ?? true;
+    const canDisconnectAccounts = socialPermissions?.canDisconnect ?? true;
     const connectedCount = channels.filter((ch) => ch.connected).length;
-    const attentionCount = 0;
+    const attentionCount = channels.filter(
+      (ch) =>
+        ch.connectionStatus === "error" ||
+        ch.connectionStatus === "expired" ||
+        (ch.connected &&
+          (ch.tokenHealth === "Expiring Soon" || ch.tokenHealth === "Expired"))
+    ).length;
     const notConnectedCount = channels.length - connectedCount;
 
     const filteredChannels = channels.filter((ch) => {
@@ -316,32 +334,49 @@ export function DashboardSecondarySection({
             <h2 className="text-sm sm:text-base font-black text-[#4B0807]">
               Your Social Platforms
             </h2>
-            <div className="relative">
-              <select
-                value={platformFilter}
-                onChange={(e) =>
-                  setPlatformFilter(
-                    e.target.value as "all" | "connected" | "not-connected"
-                  )
-                }
-                aria-label="Filter social platforms"
-                className="appearance-none rounded-full border border-[#DFD2C1] bg-white px-4 py-1.5 pr-8 text-xs font-semibold text-[#4B0807] outline-none focus:border-[#590907] cursor-pointer"
-              >
-                <option value="all">All Platforms</option>
-                <option value="connected">Connected</option>
-                <option value="not-connected">Not Connected</option>
-              </select>
-              <ChevronDown
-                size={13}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-[#6B655E] pointer-events-none"
-              />
+            <div className="flex flex-wrap items-center gap-2">
+              {onRefreshAccounts && (
+                <button
+                  type="button"
+                  disabled={refreshingAccounts}
+                  onClick={onRefreshAccounts}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[#DFD2C1] bg-white hover:bg-[#FAF1E4] disabled:opacity-60 px-3.5 py-1.5 text-xs font-semibold text-[#4B0807] transition-colors cursor-pointer"
+                >
+                  <RefreshCw
+                    size={12}
+                    className={refreshingAccounts ? "animate-spin" : ""}
+                  />
+                  <span>{refreshingAccounts ? "Refreshing..." : "Refresh Status"}</span>
+                </button>
+              )}
+              <div className="relative">
+                <select
+                  value={platformFilter}
+                  onChange={(e) =>
+                    setPlatformFilter(
+                      e.target.value as "all" | "connected" | "not-connected"
+                    )
+                  }
+                  aria-label="Filter social platforms"
+                  className="appearance-none rounded-full border border-[#DFD2C1] bg-white px-4 py-1.5 pr-8 text-xs font-semibold text-[#4B0807] outline-none focus:border-[#590907] cursor-pointer"
+                >
+                  <option value="all">All Platforms</option>
+                  <option value="connected">Connected</option>
+                  <option value="not-connected">Not Connected</option>
+                </select>
+                <ChevronDown
+                  size={13}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[#6B655E] pointer-events-none"
+                />
+              </div>
             </div>
           </div>
 
           {/* 2x2 Platform Cards Grid */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {filteredChannels.map((ch) =>
-              ch.connected ? (
+            {filteredChannels.map((ch) => {
+              const isRefreshing = refreshingChannelId === ch.id;
+              return ch.connected ? (
                 <div
                   key={ch.id}
                   className="rounded-2xl border border-[#EFE3D5] bg-white bg-[radial-gradient(ellipse_at_90%_95%,#EAF5EA_0%,#F6FBF5_38%,rgba(255,255,255,0)_74%)] p-5 shadow-2xs flex flex-col justify-between"
@@ -358,7 +393,17 @@ export function DashboardSecondarySection({
                             <Check size={11} strokeWidth={2.5} />
                             <span>Connected</span>
                           </span>
-                          {ch.tokenHealth && ch.tokenHealth !== "Active" && (
+                          {isRefreshing && (
+                            <span
+                              role="status"
+                              aria-live="polite"
+                              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#F3E3D3] text-[#590907] text-[10px] font-bold whitespace-nowrap"
+                            >
+                              <RefreshCw size={10} className="animate-spin" />
+                              <span>Refreshing...</span>
+                            </span>
+                          )}
+                          {!isRefreshing && ch.tokenHealth && ch.tokenHealth !== "Active" && (
                             <span
                               className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold whitespace-nowrap ${
                                 ch.tokenHealth === "Expired"
@@ -376,86 +421,106 @@ export function DashboardSecondarySection({
                       </div>
                     </div>
 
-                    <div
-                      ref={managingChannelId === ch.id ? manageMenuRef : undefined}
-                      className="relative shrink-0"
-                    >
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setManagingChannelId((prev) =>
-                            prev === ch.id ? null : ch.id
-                          )
-                        }
-                        aria-haspopup="menu"
-                        aria-expanded={managingChannelId === ch.id}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#DFD2C1] bg-[#FAF7F2]/80 hover:bg-[#FAF1E4] text-xs font-semibold text-[#4B0807] transition-colors cursor-pointer whitespace-nowrap"
+                    {canManageAccounts ? (
+                      <div
+                        ref={managingChannelId === ch.id ? manageMenuRef : undefined}
+                        className="relative shrink-0"
                       >
-                        <Settings size={13} className="text-[#6B655E]" />
-                        <span>Manage</span>
-                      </button>
-
-                      {managingChannelId === ch.id && (
-                        <div
-                          role="menu"
-                          aria-label={`${ch.name} account actions`}
-                          className="absolute right-0 top-full mt-1.5 z-20 w-44 rounded-xl border border-[#E2D3BE] bg-[#FAF4EB] shadow-md py-1 text-xs overflow-hidden"
+                        <button
+                          type="button"
+                          disabled={isRefreshing}
+                          onClick={() =>
+                            setManagingChannelId((prev) =>
+                              prev === ch.id ? null : ch.id
+                            )
+                          }
+                          aria-haspopup="menu"
+                          aria-expanded={managingChannelId === ch.id}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#DFD2C1] bg-[#FAF7F2]/80 hover:bg-[#FAF1E4] disabled:opacity-65 disabled:cursor-not-allowed text-xs font-semibold text-[#4B0807] transition-colors cursor-pointer whitespace-nowrap"
                         >
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setManagingChannelId(null);
-                              if (onSyncChannel) {
-                                onSyncChannel(ch.id);
-                              } else {
-                                onShowToast(
-                                  `${ch.name} account synced successfully.`
-                                );
-                              }
-                            }}
-                            className="w-full text-left px-3.5 py-2 hover:bg-[#EFE4D6]/80 text-[#4B0807] font-medium flex items-center gap-2 cursor-pointer"
+                          {isRefreshing ? (
+                            <RefreshCw size={13} className="animate-spin text-[#590907]" />
+                          ) : (
+                            <Settings size={13} className="text-[#6B655E]" />
+                          )}
+                          <span>{isRefreshing ? "Refreshing..." : "Manage"}</span>
+                        </button>
+
+                        {managingChannelId === ch.id && (
+                          <div
+                            role="menu"
+                            aria-label={`${ch.name} account actions`}
+                            className="absolute right-0 top-full mt-1.5 z-20 w-44 rounded-xl border border-[#E2D3BE] bg-[#FAF4EB] shadow-md py-1 text-xs overflow-hidden"
                           >
-                            <RefreshCw size={12} />
-                            <span>Sync Account</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setManagingChannelId(null);
-                              onRefreshChannelToken?.(ch.id);
-                            }}
-                            className="w-full text-left px-3.5 py-2 hover:bg-[#EFE4D6]/80 text-[#4B0807] font-medium flex items-center gap-2 cursor-pointer"
-                          >
-                            <KeyRound size={12} />
-                            <span>Refresh Token</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setManagingChannelId(null);
-                              onToggleChannel(ch.id);
-                            }}
-                            className="w-full text-left px-3.5 py-2 hover:bg-[#EFE4D6]/80 text-[#B91C1C] font-semibold flex items-center gap-2 cursor-pointer"
-                          >
-                            <Link2Off size={12} />
-                            <span>Disconnect</span>
-                          </button>
-                        </div>
-                      )}
-                    </div>
+                            <button
+                              type="button"
+                              disabled={isRefreshing}
+                              onClick={() => {
+                                setManagingChannelId(null);
+                                if (onSyncChannel) {
+                                  onSyncChannel(ch.id);
+                                } else {
+                                  onShowToast(
+                                    `${ch.name} account synced successfully.`
+                                  );
+                                }
+                              }}
+                              className="w-full text-left px-3.5 py-2 hover:bg-[#EFE4D6]/80 disabled:opacity-60 text-[#4B0807] font-medium flex items-center gap-2 cursor-pointer"
+                            >
+                              <RefreshCw size={12} />
+                              <span>Sync Account</span>
+                            </button>
+                            {canRefreshAccounts && (
+                              <button
+                                type="button"
+                                disabled={isRefreshing}
+                                onClick={() => {
+                                  setManagingChannelId(null);
+                                  onRefreshChannelToken?.(ch.id);
+                                }}
+                                className="w-full text-left px-3.5 py-2 hover:bg-[#EFE4D6]/80 disabled:opacity-60 text-[#4B0807] font-medium flex items-center gap-2 cursor-pointer"
+                              >
+                                <KeyRound size={12} />
+                                <span>{isRefreshing ? "Refreshing..." : "Refresh Token"}</span>
+                              </button>
+                            )}
+                            {canDisconnectAccounts && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setManagingChannelId(null);
+                                  onToggleChannel(ch.id);
+                                }}
+                                className="w-full text-left px-3.5 py-2 hover:bg-[#EFE4D6]/80 text-[#B91C1C] font-semibold flex items-center gap-2 cursor-pointer"
+                              >
+                                <Link2Off size={12} />
+                                <span>Disconnect</span>
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <span className="inline-flex items-center px-2.5 py-1 rounded-xl border border-[#DFD2C1] bg-[#FAF7F2] text-[10px] font-semibold text-[#6B655E] shrink-0 whitespace-nowrap">
+                        Shared Workspace
+                      </span>
+                    )}
                   </div>
 
                   <div className="mt-4 pt-3.5 border-t border-[#F2E7DC] flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-2.5 min-w-0">
                       <span className="w-8 h-8 rounded-full bg-[#590907] text-[#FAF4EB] text-xs font-bold flex items-center justify-center shrink-0">
-                        D
+                        {(ch.subHandle || ch.handle || ch.name)
+                          .replace(/^@/, "")
+                          .charAt(0)
+                          .toUpperCase() || "S"}
                       </span>
                       <div className="min-w-0 leading-tight">
                         <p className="text-xs font-bold text-[#4B0807] truncate">
                           {ch.handle}
                         </p>
                         <p className="text-[11px] text-[#7A7269] truncate">
-                          {ch.subHandle}
+                          {ch.pageName ? `${ch.subHandle} · Page: ${ch.pageName}` : ch.subHandle}
                         </p>
                       </div>
                     </div>
@@ -502,18 +567,25 @@ export function DashboardSecondarySection({
                   </div>
 
                   <div className="flex justify-end">
-                    <button
-                      type="button"
-                      onClick={() => onToggleChannel(ch.id)}
-                      className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#590907] hover:bg-[#3B0605] text-[#FAF4EB] text-xs font-semibold transition-colors cursor-pointer"
-                    >
-                      <Link2 size={13} />
-                      <span>Connect Account</span>
-                    </button>
+                    {canManageAccounts ? (
+                      <button
+                        type="button"
+                        onClick={() => onToggleChannel(ch.id)}
+                        className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#590907] hover:bg-[#3B0605] text-[#FAF4EB] text-xs font-semibold transition-colors cursor-pointer"
+                      >
+                        <Link2 size={13} />
+                        <span>Connect Account</span>
+                      </button>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#DFD2C1] bg-[#FAF7F2] text-[11px] font-semibold text-[#6B655E]">
+                        <Lock size={12} />
+                        <span>Owner Connects Account</span>
+                      </span>
+                    )}
                   </div>
                 </div>
-              )
-            )}
+              );
+            })}
           </div>
         </div>
 
