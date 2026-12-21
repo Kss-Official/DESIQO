@@ -1,0 +1,12 @@
+{
+  "data_category": "public",
+  "event_name": "Example Company Open Day (fictional)",
+  "calendar_date": null,
+  "sources": [
+    {
+      "id": "S1",
+      "url": "manual test note",
+      "text": "Example Company, a fictional test company, plans an open day."
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "data_category": "public",
+  "event_name": "Martyrs' Day",
+  "calendar_date": "2027-01-30",
+  "sources": [
+    {
+      "id": "S1",
+      "url": "manual test note",
+      "text": "30 January is observed as Martyrs' Day in India, in memory of Mahatma Gandhi, who was assassinated on that day in 1948."
+    }
+  ]
+}

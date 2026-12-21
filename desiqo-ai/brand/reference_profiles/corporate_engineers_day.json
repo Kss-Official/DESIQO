@@ -1,0 +1,205 @@
+{
+  "reference_id": "corporate_engineers_day",
+  "source_image_path": "brand/references/Screenshot 2026-12-02 153250.png",
+  "source_sha256": "4ec30278e6d8b728d4b77bbc628e7c6d8a6dad5366a03c2ad4fa76f2226456b3",
+  "category": "corporate_professional",
+  "design_archetype": "corporate_commemorative",
+  "master_template": "corporate_achievement",
+  "canvas": {
+    "width_px": 555,
+    "height_px": 552,
+    "aspect_ratio": "1:1",
+    "margin_norm": 0.05,
+    "border_inset_norm": 0.0,
+    "border_thickness_norm": 0.0,
+    "safe_area_box": {
+      "x1": 0.03,
+      "y1": 0.03,
+      "x2": 0.97,
+      "y2": 0.93
+    },
+    "content_regions": {
+      "logo_region": {
+        "x1": 0.03,
+        "y1": 0.02,
+        "x2": 0.52,
+        "y2": 0.14
+      },
+      "headline_region": {
+        "x1": 0.12,
+        "y1": 0.53,
+        "x2": 0.88,
+        "y2": 0.71
+      },
+      "supporting_text_region": {
+        "x1": 0.16,
+        "y1": 0.72,
+        "x2": 0.84,
+        "y2": 0.84
+      },
+      "footer_region": {
+        "x1": 0.0,
+        "y1": 0.935,
+        "x2": 1.0,
+        "y2": 1.0
+      },
+      "negative_space_region": {
+        "x1": 0.1,
+        "y1": 0.53,
+        "x2": 0.9,
+        "y2": 0.85
+      }
+    }
+  },
+  "brand": {
+    "logo_box": {
+      "x1": 0.03,
+      "y1": 0.02,
+      "x2": 0.52,
+      "y2": 0.14
+    },
+    "logo_placement": "top_left",
+    "logo_orientation": "horizontal",
+    "logo_to_headline_spacing_norm": 0.03,
+    "logo_clear_space_norm": 0.015,
+    "footer_box": {
+      "x1": 0.0,
+      "y1": 0.935,
+      "x2": 1.0,
+      "y2": 1.0
+    },
+    "footer_structure": "company_tagline_bar",
+    "brand_colors": [
+      "#14294A",
+      "#FFFFFF",
+      "#C69749"
+    ]
+  },
+  "typography": {
+    "headline_box": {
+      "x1": 0.12,
+      "y1": 0.53,
+      "x2": 0.88,
+      "y2": 0.71
+    },
+    "supporting_text_box": {
+      "x1": 0.16,
+      "y1": 0.72,
+      "x2": 0.84,
+      "y2": 0.84
+    },
+    "eyebrow_box": {
+      "x1": 0.35,
+      "y1": 0.53,
+      "x2": 0.65,
+      "y2": 0.57
+    },
+    "font_classification": "serif",
+    "font_family_hint": "Playfair Display",
+    "font_weight": "bold",
+    "headline_size_norm": 0.065,
+    "supporting_size_norm": 0.022,
+    "letter_spacing_norm": 0.0,
+    "line_spacing": 1.15,
+    "text_alignment": "center",
+    "max_headline_lines": 2,
+    "decorative_text_treatments": [
+      "gold_horizontal_dividers",
+      "script_closing_line"
+    ]
+  },
+  "composition": {
+    "main_subject_box": {
+      "x1": 0.28,
+      "y1": 0.16,
+      "x2": 0.72,
+      "y2": 0.52
+    },
+    "secondary_subject_box": null,
+    "foreground_box": {
+      "x1": 0.0,
+      "y1": 0.42,
+      "x2": 1.0,
+      "y2": 0.66
+    },
+    "negative_space_box": {
+      "x1": 0.1,
+      "y1": 0.53,
+      "x2": 0.9,
+      "y2": 0.85
+    },
+    "subject_scale": "large",
+    "background_depth": "scenic_dusk_fade_to_white",
+    "decorative_objects": [
+      "books",
+      "blueprint",
+      "gear",
+      "service_icons_strip"
+    ],
+    "lighting": "bright_golden_horizon",
+    "shadows": "soft_cloud_fade",
+    "visual_hierarchy": [
+      "logo",
+      "portrait",
+      "headline",
+      "subtext",
+      "icons",
+      "footer"
+    ],
+    "focal_point_norm": [
+      0.5,
+      0.34
+    ]
+  },
+  "color_atmosphere": {
+    "dominant_colors": [
+      "#E0E8EE",
+      "#C3C3BF",
+      "#706D66",
+      "#FCFBF5",
+      "#F7F0E1"
+    ],
+    "secondary_colors": [
+      "#FFFFFF",
+      "#C69749"
+    ],
+    "accent_colors": [
+      "#C69749"
+    ],
+    "background_gradient": "warm_cream_radial",
+    "contrast_level": "high",
+    "saturation_level": "balanced",
+    "temperature": "neutral",
+    "overall_mood": "editorial_warm"
+  },
+  "decorative": {
+    "has_border": false,
+    "border_style": "none",
+    "has_corner_ornaments": false,
+    "corner_style": "none",
+    "divider_style": "thin_gold_line",
+    "ornaments": [
+      "service_icons_8"
+    ],
+    "frames": "none",
+    "decorative_symbols": [
+      "tricolor_brushstroke"
+    ],
+    "footer_separator": "dot"
+  },
+  "editable_regions": [
+    "headline",
+    "supporting_text",
+    "eyebrow",
+    "main_subject",
+    "decorative_objects"
+  ],
+  "protected_regions": [
+    "logo_box",
+    "footer_box",
+    "safe_area_box",
+    "negative_space_box"
+  ],
+  "extracted_at": 1796809537.1630616,
+  "extraction_method": "gemini_vision_plus_cv"
+}

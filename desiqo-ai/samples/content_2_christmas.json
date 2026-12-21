@@ -1,0 +1,27 @@
+{
+  "data_category": "public",
+  "event_name": "Christmas",
+  "event_type": "FESTIVAL",
+  "event_date": "2026-12-25",
+  "verified_facts": [
+    {
+      "id": "F1",
+      "text": "Christmas marks the birth of Jesus Christ."
+    }
+  ],
+  "brand": {
+    "company_name": "Kalpanaaa Software Solutions",
+    "tone": "warm, professional, simple",
+    "prohibited_claims": [
+      "number one",
+      "guaranteed",
+      "discount"
+    ]
+  },
+  "platforms": [
+    "LINKEDIN",
+    "INSTAGRAM",
+    "FACEBOOK",
+    "PINTEREST"
+  ]
+}
