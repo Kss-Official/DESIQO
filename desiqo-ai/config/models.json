@@ -1,0 +1,39 @@
+{
+  "models": {
+    "research": "gemini-3.5-flash-lite",
+    "content": "gemini-3.5-flash-lite",
+    "design_brief": "gemini-3.5-flash-lite",
+    "quality": "gemini-3.5-flash-lite"
+  },
+  "image_generation": {
+    "generate_all_enabled": false,
+    "min_width": 512,
+    "min_height": 512
+  },
+  "image_routes": [
+    {
+      "name": "flux",
+      "target": "black-forest-labs/FLUX.1-schnell",
+      "enabled": true,
+      "timeout_seconds": 60,
+      "max_attempts": 2,
+      "free_tier": true
+    },
+    {
+      "name": "cloudflare",
+      "target": "@cf/black-forest-labs/flux-1-schnell",
+      "enabled": true,
+      "timeout_seconds": 60,
+      "max_attempts": 2,
+      "free_tier": true
+    },
+    {
+      "name": "gemini",
+      "target": "gemini-3.1-flash-image",
+      "enabled": false,
+      "timeout_seconds": 60,
+      "max_attempts": 1,
+      "free_tier": false
+    }
+  ]
+}

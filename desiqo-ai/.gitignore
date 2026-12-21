@@ -1,0 +1,10 @@
+.env
+*.db
+.venv/
+.pytest_cache/
+__pycache__/
+*.pyc
+outputs/
+outputs_v1/
+jobs/
+poster_tests/

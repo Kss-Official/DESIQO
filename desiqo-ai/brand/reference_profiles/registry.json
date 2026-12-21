@@ -1,0 +1,32 @@
+[
+  {
+    "reference_id": "corporate_engineers_day",
+    "category": "corporate_professional",
+    "design_archetype": "corporate_commemorative",
+    "master_template": "corporate_achievement",
+    "source_image_path": "brand/references/Screenshot 2026-12-02 153250.png",
+    "profile_path": "brand\\reference_profiles\\corporate_engineers_day.json",
+    "approved": true,
+    "tags": []
+  },
+  {
+    "reference_id": "festival_ganesh_asymmetric",
+    "category": "festival_cultural",
+    "design_archetype": "asymmetric_festival_editorial",
+    "master_template": "ganesh_asymmetric_master",
+    "source_image_path": "brand/references/Screenshot 2026-12-02 153302.png",
+    "profile_path": "brand\\reference_profiles\\festival_ganesh_asymmetric.json",
+    "approved": true,
+    "tags": []
+  },
+  {
+    "reference_id": "festival_chhath_editorial",
+    "category": "festival_cultural",
+    "design_archetype": "centered_devotional_editorial",
+    "master_template": "chhath_editorial_master",
+    "source_image_path": "brand/references/Screenshot 2026-12-02 153327.png",
+    "profile_path": "brand\\reference_profiles\\festival_chhath_editorial.json",
+    "approved": true,
+    "tags": []
+  }
+]

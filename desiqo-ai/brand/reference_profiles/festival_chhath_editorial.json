@@ -1,0 +1,213 @@
+{
+  "reference_id": "festival_chhath_editorial",
+  "source_image_path": "brand/references/Screenshot 2026-12-02 153327.png",
+  "source_sha256": "2af8ed32bb0086fc6038dc0c89f1bb41aa15b156d2a25cea6359bb685cb088a5",
+  "category": "festival_cultural",
+  "design_archetype": "centered_devotional_editorial",
+  "master_template": "chhath_editorial_master",
+  "canvas": {
+    "width_px": 551,
+    "height_px": 560,
+    "aspect_ratio": "551:560",
+    "margin_norm": 0.05,
+    "border_inset_norm": 0.015,
+    "border_thickness_norm": 0.002,
+    "safe_area_box": {
+      "x1": 0.03,
+      "y1": 0.03,
+      "x2": 0.97,
+      "y2": 0.93
+    },
+    "content_regions": {
+      "logo_region": {
+        "x1": 0.31,
+        "y1": 0.018,
+        "x2": 0.69,
+        "y2": 0.15
+      },
+      "headline_region": {
+        "x1": 0.24,
+        "y1": 0.175,
+        "x2": 0.76,
+        "y2": 0.395
+      },
+      "supporting_text_region": {
+        "x1": 0.26,
+        "y1": 0.41,
+        "x2": 0.74,
+        "y2": 0.55
+      },
+      "footer_region": {
+        "x1": 0.0,
+        "y1": 0.946,
+        "x2": 1.0,
+        "y2": 1.0
+      },
+      "negative_space_region": {
+        "x1": 0.24,
+        "y1": 0.16,
+        "x2": 0.76,
+        "y2": 0.62
+      }
+    }
+  },
+  "brand": {
+    "logo_box": {
+      "x1": 0.31,
+      "y1": 0.018,
+      "x2": 0.69,
+      "y2": 0.15
+    },
+    "logo_placement": "top_center",
+    "logo_orientation": "stacked",
+    "logo_to_headline_spacing_norm": 0.03,
+    "logo_clear_space_norm": 0.015,
+    "footer_box": {
+      "x1": 0.0,
+      "y1": 0.946,
+      "x2": 1.0,
+      "y2": 1.0
+    },
+    "footer_structure": "dark_maroon_contact_bar",
+    "brand_colors": [
+      "#14294A",
+      "#7A1C24",
+      "#C69749"
+    ]
+  },
+  "typography": {
+    "headline_box": {
+      "x1": 0.24,
+      "y1": 0.175,
+      "x2": 0.76,
+      "y2": 0.395
+    },
+    "supporting_text_box": {
+      "x1": 0.26,
+      "y1": 0.41,
+      "x2": 0.74,
+      "y2": 0.55
+    },
+    "eyebrow_box": {
+      "x1": 0.35,
+      "y1": 0.165,
+      "x2": 0.65,
+      "y2": 0.2
+    },
+    "font_classification": "serif",
+    "font_family_hint": "Playfair Display",
+    "font_weight": "bold",
+    "headline_size_norm": 0.065,
+    "supporting_size_norm": 0.022,
+    "letter_spacing_norm": 0.0,
+    "line_spacing": 1.15,
+    "text_alignment": "center",
+    "max_headline_lines": 2,
+    "decorative_text_treatments": [
+      "sunburst_arc",
+      "maroon_ribbon_badge",
+      "gold_diamond_divider"
+    ]
+  },
+  "composition": {
+    "main_subject_box": {
+      "x1": 0.0,
+      "y1": 0.22,
+      "x2": 0.24,
+      "y2": 0.9
+    },
+    "secondary_subject_box": {
+      "x1": 0.76,
+      "y1": 0.28,
+      "x2": 1.0,
+      "y2": 0.76
+    },
+    "foreground_box": {
+      "x1": 0.2,
+      "y1": 0.66,
+      "x2": 0.96,
+      "y2": 0.93
+    },
+    "negative_space_box": {
+      "x1": 0.24,
+      "y1": 0.16,
+      "x2": 0.76,
+      "y2": 0.62
+    },
+    "subject_scale": "framing",
+    "background_depth": "warm_peach_cream_wall",
+    "decorative_objects": [
+      "top_left_leaves",
+      "top_right_marigold_garland",
+      "diyas",
+      "offerings_thali"
+    ],
+    "lighting": "warm_sunlit_glow",
+    "shadows": "soft_ambient",
+    "visual_hierarchy": [
+      "logo",
+      "eyebrow",
+      "headline",
+      "ribbon",
+      "subtext",
+      "foreground",
+      "footer"
+    ],
+    "focal_point_norm": [
+      0.5,
+      0.34
+    ]
+  },
+  "color_atmosphere": {
+    "dominant_colors": [
+      "#BE4729",
+      "#713723",
+      "#E3B598",
+      "#CF8A5F",
+      "#EBCAB5"
+    ],
+    "secondary_colors": [
+      "#7A1C24",
+      "#C69749"
+    ],
+    "accent_colors": [
+      "#C69749"
+    ],
+    "background_gradient": "warm_cream_radial",
+    "contrast_level": "high",
+    "saturation_level": "balanced",
+    "temperature": "warm",
+    "overall_mood": "editorial_warm"
+  },
+  "decorative": {
+    "has_border": true,
+    "border_style": "double_gold_line",
+    "has_corner_ornaments": true,
+    "corner_style": "gold_scrollwork",
+    "divider_style": "thin_gold_diamond",
+    "ornaments": [
+      "corner_filigree"
+    ],
+    "frames": "none",
+    "decorative_symbols": [
+      "sunburst",
+      "wheat_leaves"
+    ],
+    "footer_separator": "pipe"
+  },
+  "editable_regions": [
+    "headline",
+    "supporting_text",
+    "eyebrow",
+    "main_subject",
+    "decorative_objects"
+  ],
+  "protected_regions": [
+    "logo_box",
+    "footer_box",
+    "safe_area_box",
+    "negative_space_box"
+  ],
+  "extracted_at": 1796809537.184649,
+  "extraction_method": "gemini_vision_plus_cv"
+}

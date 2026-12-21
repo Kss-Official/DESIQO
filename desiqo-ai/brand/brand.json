@@ -1,0 +1,22 @@
+{
+  "is_placeholder": false,
+  "company_name": "Kalpanaaa Software Solutions",
+  "slogan": "Code Innovate Elevate",
+  "footer_tagline": "Build • Innovate • Grow Together",
+  "contact": {
+    "website": "www.kalpanaaa.com",
+    "linkedin": "Kalpanaaa Software Solutions Pvt. Ltd.",
+    "instagram": "@kalpanaaa_tech",
+    "phone": ""
+  },
+  "tone": "warm, professional, simple",
+  "approved_phrases": [
+    "Wishing everyone a peaceful and joyful celebration."
+  ],
+  "prohibited_claims": [
+    "number one",
+    "guaranteed",
+    "discount"
+  ],
+  "references_approved": true
+}

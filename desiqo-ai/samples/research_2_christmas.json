@@ -1,0 +1,12 @@
+{
+  "data_category": "public",
+  "event_name": "Christmas",
+  "calendar_date": "2026-12-25",
+  "sources": [
+    {
+      "id": "S1",
+      "url": "manual test note",
+      "text": "Christmas is celebrated on 25 December and marks the birth of Jesus Christ."
+    }
+  ]
+}

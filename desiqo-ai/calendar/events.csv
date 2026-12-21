@@ -1,0 +1,61 @@
+id,name,date,region,type,note
+lohri,Lohri,2027-01-14,Punjab,regional,Lohri observed on 2027-01-14
+makar-sankranti,Makar Sankranti,2027-01-15,Pan-India,major,Makar Sankranti observed on 2027-01-15
+pongal,Pongal,2027-01-15,Tamil Nadu,regional,Pongal observed on 2027-01-15
+republic-day,Republic Day,2027-01-26,Pan-India,government,Republic Day observed on 2027-01-26
+vasant-panchami,Vasant Panchami,2027-02-11,Pan-India,major,Vasant Panchami observed on 2027-02-11
+maha-shivaratri,Maha Shivaratri,2027-03-06,Pan-India,major,Maha Shivaratri observed on 2027-03-06
+holika-dahan,Holika Dahan,2027-03-21,Pan-India,major,Holika Dahan observed on 2027-03-21
+holi,Holi,2027-03-22,Pan-India,major,Holi observed on 2027-03-22
+chaitra-navaratri,Chaitra Navaratri,2027-04-07,North India,major,Chaitra Navaratri observed on 2027-04-07
+ugadi,Ugadi / Gudi Padwa,2027-04-07,Maharashtra,major,Ugadi / Gudi Padwa observed on 2027-04-07
+baisakhi,Baisakhi / Vaisakhi,2027-04-14,Punjab,regional,Baisakhi / Vaisakhi observed on 2027-04-14
+bihu,Bihu,2027-04-14,Assam,regional,Bihu observed on 2027-04-14
+vishu,Vishu,2027-04-14,Kerala,regional,Vishu observed on 2027-04-14
+ram-navami,Ram Navami,2027-04-15,Pan-India,major,Ram Navami observed on 2027-04-15
+hanuman-jayanti,Hanuman Jayanti,2027-04-20,Pan-India,major,Hanuman Jayanti observed on 2027-04-20
+parashurama-jayanti,Parashurama Jayanti,2027-05-08,Pan-India,major,Parashurama Jayanti observed on 2027-05-08
+akshaya-tritiya,Akshaya Tritiya,2027-05-09,Pan-India,major,Akshaya Tritiya observed on 2027-05-09
+narasimha-jayanti,Narasimha Jayanti,2027-05-18,Pan-India,major,Narasimha Jayanti observed on 2027-05-18
+buddha-purnima,Buddha Purnima,2027-05-20,Pan-India,major,Buddha Purnima observed on 2027-05-20
+vat-savitri-vrat,Vat Savitri Vrat,2027-06-04,North India,fasting,Vat Savitri Vrat observed on 2027-06-04
+ganga-dussehra,Ganga Dussehra,2027-06-13,North India,major,Ganga Dussehra observed on 2027-06-13
+jagannath-rathyatra,Jagannath Rath Yatra,2027-07-05,Odisha,major,Jagannath Rath Yatra observed on 2027-07-05
+guru-purnima,Guru Purnima,2027-07-18,Pan-India,major,Guru Purnima observed on 2027-07-18
+hariyali-teej,Hariyali Teej,2027-08-04,Rajasthan,regional,Hariyali Teej observed on 2027-08-04
+nag-panchami,Nag Panchami,2027-08-06,Pan-India,major,Nag Panchami observed on 2027-08-06
+varalakshmi-vrat,Varalakshmi Vrat,2027-08-13,Tamil Nadu,fasting,Varalakshmi Vrat observed on 2027-08-13
+independence-day,Independence Day,2027-08-15,Pan-India,government,Independence Day observed on 2027-08-15
+raksha-bandhan,Raksha Bandhan,2027-08-17,North India,major,Raksha Bandhan observed on 2027-08-17
+kajari-teej,Kajari Teej,2027-08-20,Rajasthan,regional,Kajari Teej observed on 2027-08-20
+krishna-janmashtami,Krishna Janmashtami,2027-08-25,Pan-India,major,Krishna Janmashtami observed on 2027-08-25
+hartalika-teej,Hartalika Teej,2027-09-03,North India,fasting,Hartalika Teej observed on 2027-09-03
+ganesh-chaturthi,Ganesh Chaturthi,2027-09-04,Pan-India,major,Ganesh Chaturthi observed on 2027-09-04
+rishi-panchami,Rishi Panchami,2027-09-04,Maharashtra,fasting,Rishi Panchami observed on 2027-09-04
+radha-ashtami,Radha Ashtami,2027-09-08,Vrindavan,major,Radha Ashtami observed on 2027-09-08
+onam,Onam,2027-09-12,Kerala,regional,Onam observed on 2027-09-12
+anant-chaturdashi,Anant Chaturdashi,2027-09-14,Pan-India,major,Anant Chaturdashi observed on 2027-09-14
+vishwakarma-puja,Vishwakarma Puja,2027-09-17,West Bengal,regional,Vishwakarma Puja observed on 2027-09-17
+mahalaya-amavasya,Mahalaya Amavasya,2027-09-29,Pan-India,major,Mahalaya Amavasya observed on 2027-09-29
+navaratri,Sharad Navaratri,2027-09-30,Pan-India,major,Sharad Navaratri observed on 2027-09-30
+gandhi-jayanti,Gandhi Jayanti,2027-10-02,Pan-India,government,Gandhi Jayanti observed on 2027-10-02
+durga-puja,Durga Puja,2027-10-05,West Bengal,regional,Durga Puja observed on 2027-10-05
+durga-ashtami,Durga Ashtami,2027-10-07,Pan-India,major,Durga Ashtami observed on 2027-10-07
+maha-navami,Maha Navami,2027-10-08,Pan-India,major,Maha Navami observed on 2027-10-08
+dussehra,Dussehra / Vijayadashami,2027-10-09,Pan-India,major,Dussehra / Vijayadashami observed on 2027-10-09
+sharad-purnima,Sharad Purnima,2027-10-14,Pan-India,major,Sharad Purnima observed on 2027-10-14
+karwa-chauth,Karwa Chauth,2027-10-18,North India,fasting,Karwa Chauth observed on 2027-10-18
+ahoi-ashtami,Ahoi Ashtami,2027-10-22,North India,fasting,Ahoi Ashtami observed on 2027-10-22
+dhanteras,Dhanteras,2027-10-27,Pan-India,major,Dhanteras observed on 2027-10-27
+narak-chaturdashi,Narak Chaturdashi,2027-10-28,Pan-India,major,Narak Chaturdashi observed on 2027-10-28
+diwali,Diwali,2027-10-29,Pan-India,major,Diwali observed on 2027-10-29
+govardhan-puja,Govardhan Puja,2027-10-30,North India,major,Govardhan Puja observed on 2027-10-30
+bhai-dooj,Bhai Dooj,2027-10-31,Pan-India,major,Bhai Dooj observed on 2027-10-31
+chhath-puja,Chhath Puja,2027-11-04,Bihar,regional,Chhath Puja observed on 2027-11-04
+tulsi-vivah,Tulsi Vivah,2027-11-11,Pan-India,major,Tulsi Vivah observed on 2027-11-11
+dev-diwali,Dev Diwali,2027-11-14,Varanasi,major,Dev Diwali observed on 2027-11-14
+kalabhairav-jayanti,Kalabhairav Jayanti,2027-11-20,Pan-India,major,Kalabhairav Jayanti observed on 2027-11-20
+vivah-panchami,Vivah Panchami,2027-12-03,Mithila,major,Vivah Panchami observed on 2027-12-03
+gita-jayanti,Gita Jayanti,2027-12-09,Pan-India,major,Gita Jayanti observed on 2027-12-09
+dattatreya-jayanti,Dattatreya Jayanti,2027-12-13,Maharashtra,major,Dattatreya Jayanti observed on 2027-12-13
+christmas,Christmas,2027-12-25,Pan-India,government,Christmas observed on 2027-12-25

@@ -1,0 +1,27 @@
+{
+  "data_category": "public",
+  "event_name": "Republic Day",
+  "event_type": "NATIONAL_DAY",
+  "event_date": "2027-01-26",
+  "verified_facts": [
+    {
+      "id": "F1",
+      "text": "Republic Day marks the day the Constitution of India came into effect in 1950."
+    }
+  ],
+  "brand": {
+    "company_name": "Kalpanaaa Software Solutions",
+    "tone": "warm, professional, simple",
+    "prohibited_claims": [
+      "number one",
+      "guaranteed",
+      "discount"
+    ]
+  },
+  "platforms": [
+    "LINKEDIN",
+    "INSTAGRAM",
+    "FACEBOOK",
+    "PINTEREST"
+  ]
+}

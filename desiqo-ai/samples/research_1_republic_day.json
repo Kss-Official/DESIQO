@@ -1,0 +1,12 @@
+{
+  "data_category": "public",
+  "event_name": "Republic Day",
+  "calendar_date": "2027-01-26",
+  "sources": [
+    {
+      "id": "S1",
+      "url": "manual test note",
+      "text": "Republic Day is observed in India on 26 January. It marks the day the Constitution of India came into effect in 1950."
+    }
+  ]
+}
