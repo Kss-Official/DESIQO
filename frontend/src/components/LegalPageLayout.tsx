@@ -92,10 +92,10 @@ export default function LegalPageLayout({
 
   return (
     <SmoothScroll>
-      <main className="min-h-screen bg-[#E8D2B5] text-[#220709] relative selection:bg-[#590907] selection:text-[#FAF4EB] flex flex-col justify-between">
+      <main className="min-h-screen bg-[#E8D2B5] text-[#220709] relative selection:bg-[#590907] selection:text-[#FAF4EB] flex flex-col">
         <Navbar />
 
-        <section className="relative lg:h-dvh flex flex-col pt-20 sm:pt-24 pb-10 lg:pb-6 px-4 sm:px-6 md:px-10 lg:px-12 overflow-hidden">
+        <section className="relative flex-1 flex flex-col pt-20 sm:pt-24 pb-10 sm:pb-12 lg:pb-14 px-4 sm:px-6 md:px-10 lg:px-12 overflow-x-clip">
           {/* Ambient Background Glows */}
           <div className="absolute top-12 right-1/4 w-[540px] h-[540px] rounded-full bg-[radial-gradient(circle,_rgba(89,9,7,0.06)_0%,_transparent_70%)] blur-[120px] pointer-events-none" />
           <div className="absolute top-1/2 left-6 w-[440px] h-[440px] rounded-full bg-[radial-gradient(circle,_rgba(250,244,235,0.8)_0%,_transparent_70%)] blur-[110px] pointer-events-none" />
@@ -213,11 +213,11 @@ export default function LegalPageLayout({
               </div>
             </div>
 
-            {/* Split Region: Fixed Left Rail (Image 2) + Scrollable Sections Pane */}
-            <div className="flex-1 lg:min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-stretch">
-              {/* Fixed Left Sidebar (Image 2) */}
-              <aside className="lg:col-span-4 xl:col-span-3 lg:min-h-0 flex flex-col gap-3.5">
-                <div className="lg:flex-1 lg:min-h-0 flex flex-col rounded-2xl border border-[#590907]/15 bg-[#FCF8F2]/95 p-4 shadow-2xs">
+            {/* Split Region: Sticky Left Rail + Scrollable Page Content leading to Footer */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start">
+              {/* Left Sidebar (sticky on desktop while scrolling page content) */}
+              <aside className="lg:col-span-4 xl:col-span-3 flex flex-col gap-3.5 lg:sticky lg:top-24 lg:max-h-[calc(100dvh-7rem)]">
+                <div className="lg:min-h-0 flex flex-col rounded-2xl border border-[#590907]/15 bg-[#FCF8F2]/95 p-4 shadow-2xs">
                   <div className="shrink-0 flex items-center justify-between gap-2 mb-2.5">
                     <p className="text-[11px] font-mono font-bold uppercase tracking-[0.16em] text-[#590907]">
                       {tocTitle}
@@ -279,11 +279,8 @@ export default function LegalPageLayout({
                 </div>
               </aside>
 
-              {/* Independently Scrollable Right Content Column */}
-              <div
-                data-lenis-prevent
-                className="lg:col-span-8 xl:col-span-9 lg:min-h-0 lg:overflow-y-auto overscroll-contain lg:pr-2 space-y-4 sm:space-y-5 pb-2"
-              >
+              {/* Main Right Content Column flowing naturally into Footer */}
+              <div className="lg:col-span-8 xl:col-span-9 space-y-4 sm:space-y-5">
                 {children}
 
                 {/* Related Legal Documents Footer Strip */}

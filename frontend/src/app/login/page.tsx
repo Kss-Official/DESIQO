@@ -448,10 +448,6 @@ function LoginContent() {
     );
   };
 
-  const handleSignUpQuickNext = () => {
-    void runSignUp();
-  };
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -504,11 +500,22 @@ function LoginContent() {
       }
 
       let isPlatformAdmin = false;
+      let needsOnboarding = false;
       try {
         const meRes = await fastapiFetch("/auth/me");
         if (meRes.ok) {
-          const meData = (await meRes.json()) as { isPlatformAdmin?: boolean };
+          const meData = (await meRes.json()) as {
+            isPlatformAdmin?: boolean;
+            memberRole?: string;
+            onboardingCompleted?: boolean;
+            isDemo?: boolean;
+          };
           isPlatformAdmin = Boolean(meData.isPlatformAdmin);
+          needsOnboarding =
+            !isPlatformAdmin &&
+            meData.memberRole === "startup_owner" &&
+            !meData.isDemo &&
+            meData.onboardingCompleted === false;
         }
       } catch {
         // Fallback to non-admin destination
@@ -531,11 +538,12 @@ function LoginContent() {
         // Ignore storage write errors
       }
 
-      const targetDestination =
-        safeRedirect && (safeRedirect !== "/admin" || isPlatformAdmin)
-          ? safeRedirect
-          : isPlatformAdmin
-            ? "/admin"
+      const targetDestination = isPlatformAdmin
+        ? safeRedirect || "/admin"
+        : needsOnboarding
+          ? "/onboarding"
+          : safeRedirect && safeRedirect !== "/admin"
+            ? safeRedirect
             : "/dashboard";
 
       setLoading(false);
@@ -554,7 +562,8 @@ function LoginContent() {
   const showInlineEmailError =
     emailTouched && email.trim().length > 0 && Boolean(emailValidationError);
   const passwordDetails = getPasswordValidationDetails(password);
-  const showPasswordRules = isSignUp || password.length > 0 || passwordTouched;
+  const showPasswordRules =
+    password.length > 0 && Boolean(passwordDetails.error);
 
   const isCoveringEyes = forgotMode
     ? forgotStep === "reset" &&
@@ -1458,37 +1467,21 @@ function LoginContent() {
                 </div>
               )}
 
-              {/* CTA Button Row */}
-              {isSignUp ? (
-                <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 mt-2">
-                  <button
-                    type="submit"
-                    disabled={loading}
-                    className="flex-1 min-w-[150px] py-2.5 sm:py-3 px-4 sm:px-5 rounded-full bg-gradient-to-r from-[#590907] via-[#480806] to-[#2e0504] hover:from-[#6e0c09] hover:to-[#3e0705] text-[#FAF4EB] font-bold text-xs sm:text-sm tracking-wide whitespace-nowrap shadow-[0_8px_20px_rgba(89,9,7,0.3)] hover:shadow-[0_10px_26px_rgba(89,9,7,0.4)] hover:-translate-y-0.5 transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-75 disabled:cursor-not-allowed"
-                  >
-                    <span>{loading ? "Processing..." : "Create Account"}</span>
-                    <ArrowRight size={14} className="stroke-[2.5] shrink-0" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleSignUpQuickNext}
-                    disabled={loading}
-                    className="shrink-0 py-2.5 sm:py-3 px-4 sm:px-5 rounded-full bg-white border border-[#590907]/25 hover:border-[#590907]/60 hover:bg-[#FAF4EB] text-[#590907] font-bold text-xs sm:text-sm whitespace-nowrap shadow-xs hover:-translate-y-0.5 transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-75"
-                  >
-                    <span>Next</span>
-                    <ArrowRight size={14} className="stroke-[2.5] shrink-0" />
-                  </button>
-                </div>
-              ) : (
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="w-full mt-2 py-3 px-6 rounded-full bg-gradient-to-r from-[#590907] via-[#480806] to-[#2e0504] hover:from-[#6e0c09] hover:to-[#3e0705] text-[#FAF4EB] font-bold text-xs sm:text-sm tracking-wide shadow-[0_8px_20px_rgba(89,9,7,0.3)] hover:shadow-[0_10px_26px_rgba(89,9,7,0.4)] hover:-translate-y-0.5 transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-75 disabled:cursor-not-allowed"
-                >
-                  <span>{loading ? "Processing..." : "Sign In"}</span>
-                  <ArrowRight size={14} className="stroke-[2.5]" />
-                </button>
-              )}
+              {/* CTA Button */}
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full mt-2 py-3 px-6 rounded-full bg-gradient-to-r from-[#590907] via-[#480806] to-[#2e0504] hover:from-[#6e0c09] hover:to-[#3e0705] text-[#FAF4EB] font-bold text-xs sm:text-sm tracking-wide shadow-[0_8px_20px_rgba(89,9,7,0.3)] hover:shadow-[0_10px_26px_rgba(89,9,7,0.4)] hover:-translate-y-0.5 transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-75 disabled:cursor-not-allowed"
+              >
+                <span>
+                  {loading
+                    ? "Processing..."
+                    : isSignUp
+                    ? "Create Account"
+                    : "Sign In"}
+                </span>
+                <ArrowRight size={14} className="stroke-[2.5]" />
+              </button>
             </form>
 
             {/* Forgot Password Link (Sign In Only) */}

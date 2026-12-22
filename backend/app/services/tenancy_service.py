@@ -44,7 +44,11 @@ def _resolve_or_create_membership(
           sm.member_role,
           s.name AS startup_name,
           s.industry AS startup_industry,
-          s.status AS startup_status
+          s.status AS startup_status,
+          s.onboarding_completed,
+          s.is_demo,
+          s.subscription_plan,
+          s.billing_cycle
         FROM public.startup_members sm
         INNER JOIN public.startups s ON s.id = sm.startup_id
         WHERE sm.user_id = %s::uuid AND sm.status = 'Active'
@@ -71,6 +75,10 @@ def _resolve_or_create_membership(
                 "status": row.get("startup_status") or "Active",
                 "memberRole": row["member_role"],
                 "isCurrent": row["startup_id"] == selected_id,
+                "onboardingCompleted": bool(row.get("onboarding_completed")),
+                "isDemo": bool(row.get("is_demo")),
+                "subscriptionPlan": row.get("subscription_plan") or "Starter",
+                "billingCycle": row.get("billing_cycle") or "monthly",
             }
             for row in active_rows
         )

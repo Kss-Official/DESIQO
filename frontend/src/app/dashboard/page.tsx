@@ -213,6 +213,9 @@ export default function DashboardPage() {
 
   const [agents, setAgents] = useState<AgentItem[]>(INITIAL_AGENTS);
   const [posts, setPosts] = useState<PostItem[]>([]);
+  const [onboardingGateStatus, setOnboardingGateStatus] = useState<
+    "checking" | "allowed" | "redirecting"
+  >("checking");
   const [events, setEvents] = useState<EventItem[]>([]);
   const [generatedImages, setGeneratedImages] = useState<GeneratedImageItem[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
@@ -322,6 +325,12 @@ export default function DashboardPage() {
 
   type DashboardSummaryPayload = {
     startupId?: string;
+    startup?: {
+      id?: string;
+      onboardingCompleted?: boolean;
+      subscriptionPlan?: string;
+      billingCycle?: string;
+    };
     workspaces?: WorkspaceMembershipItem[];
     profile?: OnboardingProfileData | null;
     posts?: Array<{
@@ -388,8 +397,25 @@ export default function DashboardPage() {
   const applyDashboardSummary = useCallback(
     (summary: DashboardSummaryPayload | null) => {
       if (!summary) return;
-      summaryLoadedRef.current = true;
       const demoWorkspace = summary.startupId === "DSQ-STARTUP-0001";
+      const ownerNeedsOnboarding =
+        (summary.memberRole ?? "startup_owner") === "startup_owner" &&
+        !demoWorkspace &&
+        summary.startup?.onboardingCompleted === false;
+
+      if (ownerNeedsOnboarding) {
+        try {
+          window.localStorage.removeItem("desiqo_onboarding_profile");
+        } catch {
+          // Ignore storage cleanup errors
+        }
+        setOnboardingGateStatus("redirecting");
+        router.replace("/onboarding");
+        return;
+      }
+
+      setOnboardingGateStatus("allowed");
+      summaryLoadedRef.current = true;
 
       if (Array.isArray(summary.workspaces)) {
         setWorkspaces(summary.workspaces);
@@ -448,17 +474,17 @@ export default function DashboardPage() {
             publishAttempts: Number(p.publish_attempts || 0),
             createdAt: p.created_at
               ? new Date(p.created_at).toLocaleDateString("en-US", {
-                  month: "short",
-                  day: "2-digit",
-                  year: "numeric",
-                })
+                month: "short",
+                day: "2-digit",
+                year: "numeric",
+              })
               : "Recently",
             updatedAt: p.updated_at
               ? new Date(p.updated_at).toLocaleDateString("en-US", {
-                  month: "short",
-                  day: "2-digit",
-                  year: "numeric",
-                })
+                month: "short",
+                day: "2-digit",
+                year: "numeric",
+              })
               : "Recently",
           }))
         );
@@ -515,15 +541,15 @@ export default function DashboardPage() {
 
       const nonDocImages = Array.isArray(summary.latestImages)
         ? summary.latestImages.filter((im) => {
-            if (!im.url) return false;
-            const lowerTitle = (im.title || "").toLowerCase();
-            const lowerAssetType = (im.assetType || "").toLowerCase();
-            const lowerMime = (im.mimeType || "").toLowerCase();
-            if (lowerAssetType === "brand asset") return false;
-            if (lowerMime && !lowerMime.startsWith("image/")) return false;
-            if (/\.(pdf|doc|docx|csv|xlsx)$/i.test(lowerTitle)) return false;
-            return true;
-          })
+          if (!im.url) return false;
+          const lowerTitle = (im.title || "").toLowerCase();
+          const lowerAssetType = (im.assetType || "").toLowerCase();
+          const lowerMime = (im.mimeType || "").toLowerCase();
+          if (lowerAssetType === "brand asset") return false;
+          if (lowerMime && !lowerMime.startsWith("image/")) return false;
+          if (/\.(pdf|doc|docx|csv|xlsx)$/i.test(lowerTitle)) return false;
+          return true;
+        })
         : [];
       if (nonDocImages.length > 0) {
         setGeneratedImages(
@@ -551,7 +577,7 @@ export default function DashboardPage() {
         );
       }
     },
-    [currentUserId]
+    [currentUserId, router]
   );
 
   useEffect(() => {
@@ -562,12 +588,31 @@ export default function DashboardPage() {
         (
           data: {
             startupId?: string;
+            isPlatformAdmin?: boolean;
             memberRole?: "startup_owner" | "startup_member";
+            onboardingCompleted?: boolean;
+            isDemo?: boolean;
             workspaces?: WorkspaceMembershipItem[];
             user?: { id?: string; name?: string | null; email?: string | null };
           } | null
         ) => {
           if (!active || !data?.user) return;
+          if (
+            !data.isPlatformAdmin &&
+            data.memberRole === "startup_owner" &&
+            !data.isDemo &&
+            data.onboardingCompleted === false
+          ) {
+            try {
+              window.localStorage.removeItem("desiqo_onboarding_profile");
+            } catch {
+              // Ignore storage cleanup errors
+            }
+            setOnboardingGateStatus("redirecting");
+            router.replace("/onboarding");
+            return;
+          }
+          setOnboardingGateStatus("allowed");
           const uid = data.user.id || null;
           setCurrentUserId(uid);
           if (Array.isArray(data.workspaces)) {
@@ -622,7 +667,7 @@ export default function DashboardPage() {
     return () => {
       active = false;
     };
-  }, [applyDashboardSummary]);
+  }, [applyDashboardSummary, router]);
 
   useEffect(() => {
     let active = true;
@@ -1412,8 +1457,7 @@ export default function DashboardPage() {
       }
       await refreshSocialAccounts({ retries: 1 });
       setToastMessage(
-        `Switched workspace to ${targetWs.name} (${
-          targetWs.memberRole === "startup_member" ? "Team Member" : "Owner"
+        `Switched workspace to ${targetWs.name} (${targetWs.memberRole === "startup_member" ? "Team Member" : "Owner"
         }).`
       );
     } catch {
@@ -1619,6 +1663,25 @@ export default function DashboardPage() {
       </div>
     </div>
   );
+
+  if (onboardingGateStatus !== "allowed") {
+    return (
+      <div className="fixed inset-0 w-full h-dvh flex items-center justify-center bg-[#FBF7F1] text-[#220709] px-4">
+        <div className="bg-white border border-[#EEE2D2] rounded-2xl px-6 py-5 shadow-[0_8px_24px_rgba(89,9,7,0.06)] text-center space-y-2 max-w-sm w-full">
+          <p className="text-sm font-black text-[#4B0807]">
+            {onboardingGateStatus === "redirecting"
+              ? "Complete Onboarding Required"
+              : "Loading Your Workspace..."}
+          </p>
+          <p className="text-xs text-[#6B655E]">
+            {onboardingGateStatus === "redirecting"
+              ? "Redirecting you to complete your mandatory onboarding steps..."
+              : "Verifying your workspace setup and connected social accounts."}
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="fixed inset-0 w-full h-dvh flex overflow-hidden bg-[#FBF7F1] text-[#220709] selection:bg-[#590907] selection:text-[#FAF4EB]">
@@ -2377,9 +2440,18 @@ export default function DashboardPage() {
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
                             <SocialIconBadge id={ch.id} size="md" />
-                            <span className="text-xs font-bold text-[#4B0807] truncate">
-                              {ch.name}
-                            </span>
+                            <div className="min-w-0">
+                              <span className="block text-xs font-bold text-[#4B0807] truncate">
+                                {ch.name}
+                              </span>
+                              {ch.connected &&
+                                ch.handle &&
+                                ch.handle !== "Not connected" && (
+                                  <span className="block text-[10px] font-medium text-[#7A7269] truncate">
+                                    {ch.handle}
+                                  </span>
+                                )}
+                            </div>
                           </div>
 
                           <button

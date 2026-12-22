@@ -296,7 +296,7 @@ async def oauth_callback(
         raise HTTPException(status_code=404, detail="Unsupported social platform")
 
     state = (state or "").strip()
-    code = (code or "").strip()
+    code = (code or "").split("#", 1)[0].strip()
     error = (error or "").strip()
 
     fallback_redirect = f"{settings.FRONTEND_BASE_URL.rstrip('/')}/dashboard?section=social-accounts"

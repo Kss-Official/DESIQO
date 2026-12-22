@@ -1,10 +1,27 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { fastapiFetch } from "@/lib/api/fastapi";
+import {
+  BUSINESS_GOALS_MAX_LENGTH,
+  COMPANY_ADDRESS_MAX_LENGTH,
+  COMPANY_NAME_MAX_LENGTH,
+  INDIAN_MOBILE_LENGTH,
+  OWNER_NAME_MAX_LENGTH,
+  normalizeAndValidateWebsiteUrl,
+  sanitizeCompanyAddressInput,
+  sanitizeCompanyEmailInput,
+  sanitizeIndianMobileInput,
+  sanitizeLettersAndSpacesInput,
+  validateCompanyAddress,
+  validateCompanyEmail,
+  validateIndianMobileNumber,
+  validateLettersAndSpaces,
+  validateWebsiteUrl,
+} from "@/lib/validation/business";
 import {
   AlertCircle,
   ArrowLeft,
@@ -20,7 +37,6 @@ import {
   Copy,
   Download,
   ExternalLink,
-  Eye,
   Image as ImageIcon,
   Layers,
   Link2,
@@ -30,7 +46,7 @@ import {
   Paperclip,
   Pencil,
   Plus,
-  Share2,
+  RefreshCw,
   Target,
   User,
   X,
@@ -43,8 +59,10 @@ import {
 import { OnboardingHeader } from "@/components/onboarding/OnboardingHeader";
 
 const STEPS = [
-  { id: 1, label: "Business Details" },
-  { id: 2, label: "Channels" },
+  { id: 1, label: "Website Form" },
+  { id: 2, label: "Preview & Confirm" },
+  { id: 3, label: "Choose Plan" },
+  { id: 4, label: "Connect Social" },
 ] as const;
 
 const INDUSTRIES = [
@@ -57,15 +75,6 @@ const INDUSTRIES = [
   "Finance & FinTech",
   "Agency & Consulting",
   "Other",
-];
-
-const COUNTRY_CODES = [
-  { code: "+91", label: "IN +91" },
-  { code: "+1", label: "US +1" },
-  { code: "+44", label: "UK +44" },
-  { code: "+971", label: "AE +971" },
-  { code: "+65", label: "SG +65" },
-  { code: "+61", label: "AU +61" },
 ];
 
 const BUSINESS_TYPES = [
@@ -111,22 +120,36 @@ const CHANNEL_CARDS = [
   {
     id: "instagram",
     name: "Instagram",
-    desc: "Connect your Instagram business account to manage content, insights and engagement.",
-    placeholder: "e.g. https://instagram.com/yourbrand or @yourbrand",
+    desc: "Connect your Instagram business account via official Meta authorization to manage content, insights and engagement.",
   },
   {
     id: "facebook",
     name: "Facebook",
-    desc: "Connect your Facebook Page to manage posts, ads and audience engagement.",
-    placeholder: "e.g. https://facebook.com/yourbrand",
+    desc: "Connect your Facebook Page via official Meta authorization to manage posts and audience engagement.",
   },
   {
     id: "linkedin",
     name: "LinkedIn",
-    desc: "Connect your LinkedIn Company Page to showcase your business, updates and opportunities.",
-    placeholder: "e.g. https://linkedin.com/company/yourbrand",
+    desc: "Connect your LinkedIn account via official LinkedIn authorization to showcase your business and updates.",
+  },
+  {
+    id: "twitter",
+    name: "X (Twitter)",
+    desc: "Connect your X account via official OAuth 2.0 authorization to publish announcements and campaign threads.",
   },
 ] as const;
+
+type OnboardingOAuthAccount = {
+  id: string;
+  name?: string;
+  handle: string;
+  accountName: string;
+  pageName?: string | null;
+  connected: boolean;
+  oauthConfigured?: boolean;
+  setupMessage?: string;
+  lastSynced?: string;
+};
 
 function SocialChannelBadge({ id }: { id: string }) {
   if (id === "instagram") {
@@ -198,21 +221,6 @@ function PlatformIcon({ id }: { id: string }) {
   );
 }
 
-function normalizeWebsiteUrl(raw: string): string | null {
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
-  try {
-    const parsed = new URL(candidate);
-    if (!parsed.hostname || !parsed.hostname.includes(".")) {
-      return null;
-    }
-    return parsed.toString();
-  } catch {
-    return null;
-  }
-}
-
 function StepBadge({ num }: { num: string }) {
   return (
     <span className="w-7 h-7 rounded-full bg-[#EFE4D6] text-[#6B5B53] text-[11px] font-bold flex items-center justify-center shrink-0">
@@ -268,12 +276,18 @@ function PreviewCardHeader({
 export default function OnboardingPage() {
   const router = useRouter();
 
-  // Step state: 1 = Website Link, 2 = Business Details, 3 = Channels, 4 = Preview & Confirm, 5 = Subscription Plans
+  // Step state: 1 = Website Form, 2 = Preview & Confirm, 3 = Choose Plan, 4 = Connect Social Presence
   const [step, setStep] = useState<number>(1);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [oauthStatusMessage, setOauthStatusMessage] = useState<string | null>(null);
   const [completed, setCompleted] = useState(false);
+  const [finishingOnboarding, setFinishingOnboarding] = useState(false);
   const [selectedPlan, setSelectedPlan] =
     useState<SubscriptionPlanId | null>(null);
+  const [selectedBillingCycle, setSelectedBillingCycle] =
+    useState<BillingCycle>("monthly");
+  const [savingPlan, setSavingPlan] = useState<SubscriptionPlanId | null>(null);
 
   // Step 1
   const [websiteUrl, setWebsiteUrl] = useState("");
@@ -284,7 +298,7 @@ export default function OnboardingPage() {
   const [companyLogoPreview, setCompanyLogoPreview] = useState<string | null>(null);
   const [industry, setIndustry] = useState("");
   const [companyEmail, setCompanyEmail] = useState("");
-  const [countryCode, setCountryCode] = useState("+91");
+  const countryCode = "+91";
   const [contactNumber, setContactNumber] = useState("");
   const [companyAddress, setCompanyAddress] = useState("");
 
@@ -314,12 +328,15 @@ export default function OnboardingPage() {
   const [startupId, setStartupId] = useState("");
   const [copiedId, setCopiedId] = useState(false);
 
-  // Step 3 — Social Channels Connection
+  // Step 2 — Social Channels OAuth Connection
   const [connectedAccounts, setConnectedAccounts] = useState<
     Record<string, string>
   >({});
-  const [activeConnectId, setActiveConnectId] = useState<string | null>(null);
-  const [accountHandleInput, setAccountHandleInput] = useState("");
+  const [oauthAccounts, setOauthAccounts] = useState<
+    Record<string, OnboardingOAuthAccount>
+  >({});
+  const [connectingPlatform, setConnectingPlatform] = useState<string | null>(null);
+  const [disconnectingPlatform, setDisconnectingPlatform] = useState<string | null>(null);
 
   // Hidden file input & scroll container refs
   const logoInputRef = useRef<HTMLInputElement>(null);
@@ -331,7 +348,55 @@ export default function OnboardingPage() {
   const fallbackTimerRef = useRef<number | null>(null);
   const draftLoadedRef = useRef(false);
 
-  // Hydrate server-assigned tenant startupId and user identity from FastAPI
+  const fetchOnboardingSocialAccounts = useCallback(
+    async (maxRetries = 0): Promise<{
+      detailsMap: Record<string, OnboardingOAuthAccount>;
+      connectedMap: Record<string, string>;
+    } | null> => {
+      for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+        try {
+          const res = await fastapiFetch("/social/accounts");
+          if (res.ok) {
+            const data = (await res.json().catch(() => null)) as {
+              accounts?: OnboardingOAuthAccount[];
+            } | null;
+            if (Array.isArray(data?.accounts)) {
+              const detailsMap: Record<string, OnboardingOAuthAccount> = {};
+              const connectedMap: Record<string, string> = {};
+              for (const acc of data.accounts) {
+                detailsMap[acc.id] = acc;
+                if (acc.connected) {
+                  connectedMap[acc.id] =
+                    acc.handle || acc.accountName || acc.name || "Connected";
+                }
+              }
+              return { detailsMap, connectedMap };
+            }
+          }
+        } catch {
+          // Retry below when attempts remain
+        }
+        if (attempt < maxRetries) {
+          await new Promise((r) => setTimeout(r, 450 * (attempt + 1)));
+        }
+      }
+      return null;
+    },
+    []
+  );
+
+  const refreshOnboardingSocialAccounts = useCallback(
+    async (options?: { retries?: number }) => {
+      const result = await fetchOnboardingSocialAccounts(options?.retries ?? 0);
+      if (!result) return false;
+      setOauthAccounts(result.detailsMap);
+      setConnectedAccounts(result.connectedMap);
+      return true;
+    },
+    [fetchOnboardingSocialAccounts]
+  );
+
+  // Hydrate server-assigned tenant startupId, user identity, onboarding state, and live OAuth social accounts
   useEffect(() => {
     let active = true;
     fastapiFetch("/auth/me")
@@ -340,52 +405,171 @@ export default function OnboardingPage() {
         (
           data: {
             startupId?: string;
+            isPlatformAdmin?: boolean;
+            memberRole?: string;
+            onboardingCompleted?: boolean;
+            isDemo?: boolean;
             user?: { name?: string | null; email?: string | null };
           } | null
         ) => {
           if (!active || !data) return;
+          if (data.isPlatformAdmin) {
+            router.replace("/admin");
+            return;
+          }
+          if (data.memberRole === "startup_member" || data.isDemo) {
+            router.replace("/dashboard");
+            return;
+          }
+          if (data.onboardingCompleted) {
+            router.replace("/dashboard");
+            return;
+          }
+          try {
+            window.localStorage.removeItem("desiqo_onboarding_profile");
+          } catch {
+            // Ignore storage cleanup errors
+          }
           if (data.startupId) {
             setStartupId(data.startupId);
           }
           if (data.user?.name) {
-            setOwnerName((prev) => prev || data.user?.name || "");
+            const safeOwner = sanitizeLettersAndSpacesInput(
+              data.user.name,
+              OWNER_NAME_MAX_LENGTH
+            ).value;
+            setOwnerName((prev) => prev || safeOwner);
           }
           if (data.user?.email) {
             setCompanyEmail((prev) => prev || data.user?.email || "");
           }
         }
       )
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, []);
+      .catch(() => { });
 
-  // Prefetch dashboard, redirect immediately if onboarding is already complete,
-  // and otherwise restore any saved onboarding draft so refresh never loses progress.
-  useEffect(() => {
-    router.prefetch("/dashboard");
-
-    const initTimer = window.setTimeout(() => {
-      try {
-        const completedRaw = window.localStorage.getItem(
-          "desiqo_onboarding_profile"
-        );
-        if (completedRaw) {
-          const parsedProfile = JSON.parse(completedRaw) as {
-            onboardingCompleted?: boolean;
-            completedAt?: string;
-          };
-          if (parsedProfile.onboardingCompleted || parsedProfile.completedAt) {
+    fastapiFetch("/onboarding")
+      .then((res) => (res.ok ? res.json() : null))
+      .then(
+        (
+          stateData: {
+            startup?: {
+              onboardingCompleted?: boolean;
+              subscriptionPlan?: SubscriptionPlanId;
+              billingCycle?: BillingCycle;
+            };
+            profile?: {
+              websiteUrl?: string;
+              companyName?: string;
+              companyLogoName?: string | null;
+              industry?: string;
+              companyEmail?: string;
+              contactNumber?: string;
+              companyAddress?: string;
+              ownerName?: string;
+              productsServices?: string;
+              targetAudience?: string;
+              businessGoals?: string;
+              preferredPlatforms?: string[];
+              brandColors?: string[];
+              brandFont?: string;
+              guidelinesFileName?: string | null;
+              eventCalendarFileName?: string | null;
+              templatePreferences?: { businessType?: string };
+            } | null;
+          } | null
+        ) => {
+          if (!active || !stateData) return;
+          if (stateData.startup?.onboardingCompleted) {
             router.replace("/dashboard");
             return;
           }
+          const sp = stateData.startup?.subscriptionPlan;
+          const bc = stateData.startup?.billingCycle;
+          if (sp === "Starter" || sp === "Growth" || sp === "Professional") {
+            setSelectedPlan((prev) => prev || sp);
+          }
+          if (bc === "monthly" || bc === "yearly") {
+            setSelectedBillingCycle((prev) => prev || bc);
+          }
+          const prof = stateData.profile;
+          if (prof) {
+            setWebsiteUrl((prev) => prev || prof.websiteUrl || "");
+            setCompanyName((prev) => prev || prof.companyName || "");
+            setIndustry((prev) => prev || prof.industry || "");
+            setCompanyEmail((prev) => prev || prof.companyEmail || "");
+            setContactNumber((prev) =>
+              prev || sanitizeIndianMobileInput(prof.contactNumber || "").value
+            );
+            setCompanyAddress((prev) => prev || prof.companyAddress || "");
+            setOwnerName((prev) =>
+              prev ||
+              sanitizeLettersAndSpacesInput(
+                prof.ownerName || "",
+                OWNER_NAME_MAX_LENGTH
+              ).value
+            );
+            setProductsServices((prev) => prev || prof.productsServices || "");
+            setTargetAudience((prev) => prev || prof.targetAudience || "");
+            setBusinessGoals((prev) =>
+              prev ||
+              sanitizeLettersAndSpacesInput(
+                prof.businessGoals || "",
+                BUSINESS_GOALS_MAX_LENGTH
+              ).value
+            );
+            setBrandFont((prev) => prev || prof.brandFont || "");
+            if (prof.templatePreferences?.businessType) {
+              setBusinessType((prev) => prev || prof.templatePreferences?.businessType || "");
+            }
+            if (Array.isArray(prof.preferredPlatforms) && prof.preferredPlatforms.length > 0) {
+              setPreferredPlatforms((prev) =>
+                prev.length > 0 ? prev : (prof.preferredPlatforms ?? [])
+              );
+            }
+            if (Array.isArray(prof.brandColors) && prof.brandColors.length > 0) {
+              setBrandColors((prev) =>
+                prev.length > 0 ? prev : (prof.brandColors ?? DEFAULT_BRAND_COLORS)
+              );
+            }
+          }
         }
+      )
+      .catch(() => { });
+
+    fetchOnboardingSocialAccounts(0)
+      .then((result) => {
+        if (!active || !result) return;
+        setOauthAccounts(result.detailsMap);
+        setConnectedAccounts(result.connectedMap);
+      })
+      .catch(() => { });
+
+    return () => {
+      active = false;
+    };
+  }, [fetchOnboardingSocialAccounts, router]);
+
+  // Restore saved draft and handle OAuth callback returns cleanly without skipping mandatory steps.
+  useEffect(() => {
+    const initTimer = window.setTimeout(() => {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const stepParam = params.get("step");
+        const oauthStatus = params.get("oauth");
+        const oauthPlatform = params.get("platform");
+        const oauthReason = params.get("reason");
+        const hasOauthReturn = Boolean(oauthStatus && oauthPlatform);
+
+        let restoredStep = 1;
+        let hasValidProfileInDraft = false;
+        let hasPlanInDraft = false;
 
         const draftRaw = window.localStorage.getItem("desiqo_onboarding_draft");
         if (draftRaw) {
           const draft = JSON.parse(draftRaw) as {
             step?: number;
+            selectedPlan?: SubscriptionPlanId | null;
+            selectedBillingCycle?: BillingCycle;
             websiteUrl?: string;
             companyName?: string;
             companyLogoName?: string | null;
@@ -406,7 +590,6 @@ export default function OnboardingPage() {
             guidelinesFileName?: string | null;
             eventCalendarFileName?: string | null;
             createCustomerAccount?: boolean;
-            connectedAccounts?: Record<string, string>;
           };
 
           if (typeof draft.websiteUrl === "string") setWebsiteUrl(draft.websiteUrl);
@@ -415,8 +598,9 @@ export default function OnboardingPage() {
           if (draft.companyLogoPreview !== undefined) setCompanyLogoPreview(draft.companyLogoPreview);
           if (typeof draft.industry === "string") setIndustry(draft.industry);
           if (typeof draft.companyEmail === "string") setCompanyEmail(draft.companyEmail);
-          if (typeof draft.countryCode === "string") setCountryCode(draft.countryCode);
-          if (typeof draft.contactNumber === "string") setContactNumber(draft.contactNumber);
+          if (typeof draft.contactNumber === "string") {
+            setContactNumber(sanitizeIndianMobileInput(draft.contactNumber).value);
+          }
           if (typeof draft.companyAddress === "string") setCompanyAddress(draft.companyAddress);
           if (typeof draft.ownerName === "string") setOwnerName(draft.ownerName);
           if (typeof draft.businessType === "string") setBusinessType(draft.businessType);
@@ -429,11 +613,54 @@ export default function OnboardingPage() {
           if (draft.guidelinesFileName !== undefined) setGuidelinesFileName(draft.guidelinesFileName);
           if (draft.eventCalendarFileName !== undefined) setEventCalendarFileName(draft.eventCalendarFileName);
           if (typeof draft.createCustomerAccount === "boolean") setCreateCustomerAccount(draft.createCustomerAccount);
-          if (draft.connectedAccounts && typeof draft.connectedAccounts === "object") {
-            setConnectedAccounts(draft.connectedAccounts);
+          if (
+            draft.selectedPlan === "Starter" ||
+            draft.selectedPlan === "Growth" ||
+            draft.selectedPlan === "Professional"
+          ) {
+            setSelectedPlan(draft.selectedPlan);
+            hasPlanInDraft = true;
           }
+          if (
+            draft.selectedBillingCycle === "monthly" ||
+            draft.selectedBillingCycle === "yearly"
+          ) {
+            setSelectedBillingCycle(draft.selectedBillingCycle);
+          }
+
+          hasValidProfileInDraft = Boolean(
+            !validateWebsiteUrl(draft.websiteUrl || "") &&
+              !validateLettersAndSpaces(
+                draft.companyName || "",
+                "Company Name",
+                COMPANY_NAME_MAX_LENGTH
+              ) &&
+              draft.industry?.trim() &&
+              !validateCompanyEmail(draft.companyEmail || "") &&
+              !validateIndianMobileNumber(
+                sanitizeIndianMobileInput(draft.contactNumber || "").value
+              ) &&
+              !validateCompanyAddress(draft.companyAddress || "") &&
+              !validateLettersAndSpaces(
+                draft.ownerName || "",
+                "Founder / Owner Name",
+                OWNER_NAME_MAX_LENGTH
+              ) &&
+              draft.businessType?.trim() &&
+              draft.productsServices?.trim() &&
+              draft.targetAudience?.trim() &&
+              !validateLettersAndSpaces(
+                draft.businessGoals || "",
+                "Business Goals",
+                BUSINESS_GOALS_MAX_LENGTH
+              ) &&
+              Array.isArray(draft.preferredPlatforms) &&
+              draft.preferredPlatforms.length > 0 &&
+              draft.brandFont?.trim()
+          );
+
           if (typeof draft.step === "number" && draft.step >= 1 && draft.step <= 4) {
-            setStep(draft.step);
+            restoredStep = draft.step;
           }
         } else {
           const signupRaw = window.sessionStorage.getItem("desiqo_signup_user");
@@ -442,9 +669,70 @@ export default function OnboardingPage() {
               name?: string;
               email?: string;
             };
-            if (signupUser.name) setOwnerName(signupUser.name);
+            if (signupUser.name) {
+              setOwnerName(
+                sanitizeLettersAndSpacesInput(
+                  signupUser.name,
+                  OWNER_NAME_MAX_LENGTH
+                ).value
+              );
+            }
             if (signupUser.email) setCompanyEmail(signupUser.email);
           }
+        }
+
+        const requestedStep = Number(stepParam || 0);
+        if (hasOauthReturn) {
+          restoredStep = 4;
+        } else if (requestedStep >= 1 && requestedStep <= 4) {
+          restoredStep = requestedStep;
+        }
+
+        if (restoredStep >= 2 && !hasValidProfileInDraft && !hasOauthReturn) {
+          restoredStep = 1;
+        } else if (restoredStep >= 4 && !hasPlanInDraft && !hasOauthReturn) {
+          restoredStep = hasValidProfileInDraft ? 3 : 1;
+        }
+        setStep(restoredStep);
+
+        if (oauthStatus && oauthPlatform) {
+          const matchedCard = CHANNEL_CARDS.find((c) => c.id === oauthPlatform);
+          const platformLabel = matchedCard?.name || oauthPlatform.toUpperCase();
+          if (oauthStatus === "success") {
+            setError(null);
+            setOauthStatusMessage(
+              `${platformLabel} account connected securely via OAuth.`
+            );
+            void refreshOnboardingSocialAccounts({ retries: 2 });
+          } else if (oauthStatus === "setup_required") {
+            setOauthStatusMessage(null);
+            setError(
+              `${platformLabel} OAuth requires platform app credentials in backend env.`
+            );
+          } else {
+            setOauthStatusMessage(null);
+            setError(
+              oauthReason === "instagram_already_connected"
+                ? "This Instagram account is already connected to another workspace. Ask your workspace Admin/Owner to add you as a team member to share it."
+                : `${platformLabel} OAuth error (${oauthReason || "failed"}).`
+            );
+          }
+        }
+
+        if (
+          params.has("oauth") ||
+          params.has("platform") ||
+          params.has("reason") ||
+          params.has("step")
+        ) {
+          const cleaned = new URLSearchParams(params.toString());
+          cleaned.delete("oauth");
+          cleaned.delete("platform");
+          cleaned.delete("reason");
+          cleaned.delete("step");
+          const qs = cleaned.toString();
+          const nextUrl = `${window.location.pathname}${qs ? `?${qs}` : ""}${window.location.hash}`;
+          window.history.replaceState(null, "", nextUrl);
         }
       } catch {
         // Ignore storage read errors
@@ -458,7 +746,7 @@ export default function OnboardingPage() {
       if (launchTimerRef.current !== null) window.clearTimeout(launchTimerRef.current);
       if (fallbackTimerRef.current !== null) window.clearTimeout(fallbackTimerRef.current);
     };
-  }, [router]);
+  }, [refreshOnboardingSocialAccounts]);
 
   // Save in-progress onboarding steps automatically so completed steps are preserved on reload
   useEffect(() => {
@@ -472,6 +760,8 @@ export default function OnboardingPage() {
         "desiqo_onboarding_draft",
         JSON.stringify({
           step,
+          selectedPlan,
+          selectedBillingCycle,
           websiteUrl,
           companyName,
           companyLogoName,
@@ -501,6 +791,8 @@ export default function OnboardingPage() {
   }, [
     completed,
     step,
+    selectedPlan,
+    selectedBillingCycle,
     websiteUrl,
     companyName,
     companyLogoName,
@@ -651,72 +943,373 @@ export default function OnboardingPage() {
     }
   };
 
+  const validateWebsiteForm = (): {
+    error: string | null;
+    errors: Record<string, string>;
+    normalizedWebsite: string;
+  } => {
+    const errors: Record<string, string> = {};
+
+    const websiteErr = validateWebsiteUrl(websiteUrl);
+    if (websiteErr) errors.websiteUrl = websiteErr;
+    const normalizedWebsite =
+      normalizeAndValidateWebsiteUrl(websiteUrl) || websiteUrl.trim();
+
+    const companyErr = validateLettersAndSpaces(
+      companyName,
+      "Company Name",
+      COMPANY_NAME_MAX_LENGTH
+    );
+    if (companyErr) errors.companyName = companyErr;
+
+    if (!industry.trim()) errors.industry = "Please select your industry.";
+
+    const emailErr = validateCompanyEmail(companyEmail);
+    if (emailErr) errors.companyEmail = emailErr;
+
+    const phoneErr = validateIndianMobileNumber(contactNumber);
+    if (phoneErr) errors.contactNumber = phoneErr;
+
+    const addressErr = validateCompanyAddress(companyAddress);
+    if (addressErr) errors.companyAddress = addressErr;
+
+    const ownerErr = validateLettersAndSpaces(
+      ownerName,
+      "Founder / Owner Name",
+      OWNER_NAME_MAX_LENGTH
+    );
+    if (ownerErr) errors.ownerName = ownerErr;
+
+    if (!businessType.trim()) {
+      errors.businessType = "Please select your business type.";
+    }
+    if (!productsServices.trim()) {
+      errors.productsServices = "Please describe your products or services.";
+    }
+    if (!targetAudience.trim()) {
+      errors.targetAudience = "Please select your target audience.";
+    }
+
+    const goalsErr = validateLettersAndSpaces(
+      businessGoals,
+      "Business Goals",
+      BUSINESS_GOALS_MAX_LENGTH
+    );
+    if (goalsErr) errors.businessGoals = goalsErr;
+
+    if (preferredPlatforms.length === 0) {
+      errors.preferredPlatforms =
+        "Please select at least one preferred social platform.";
+    }
+    if (!brandFont.trim()) {
+      errors.brandFont = "Please select your brand font.";
+    }
+
+    const firstError = Object.values(errors)[0] || null;
+    return { error: firstError, errors, normalizedWebsite };
+  };
+
+  const buildOnboardingPayload = (
+    overrideWebsite?: string,
+    overridePlan?: SubscriptionPlanId | null,
+    overrideBilling?: BillingCycle
+  ) => ({
+    startupId,
+    ownerName: ownerName.trim(),
+    companyName: companyName.trim(),
+    industry,
+    companyEmail: companyEmail.trim(),
+    contactNumber: `${countryCode} ${contactNumber.trim()}`,
+    companyAddress: companyAddress.trim(),
+    websiteUrl: overrideWebsite ?? websiteUrl,
+    productsServices: productsServices.trim(),
+    targetAudience,
+    businessGoals: businessGoals.trim(),
+    preferredPlatforms,
+    brandColors,
+    brandFont,
+    companyLogoKey,
+    companyLogoName,
+    guidelinesFileKey,
+    guidelinesFileName,
+    eventCalendarFileKey,
+    eventCalendarFileName,
+    templatePreferences: {
+      businessType,
+      preferredPlatforms,
+      brandColors,
+      brandFont,
+    },
+    ...(overridePlan ? { subscriptionPlan: overridePlan } : {}),
+    ...(overrideBilling ? { billingCycle: overrideBilling } : {}),
+  });
+
   const handleBusinessSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
 
-    if (websiteUrl.trim()) {
-      const normalizedUrl = normalizeWebsiteUrl(websiteUrl);
-      if (normalizedUrl) {
-        setWebsiteUrl(normalizedUrl);
-      }
+    const {
+      error: validationError,
+      errors,
+      normalizedWebsite,
+    } = validateWebsiteForm();
+    if (validationError) {
+      setFieldErrors(errors);
+      setError(validationError);
+      scrollStepContentToTop();
+      return;
+    }
+
+    setFieldErrors({});
+    if (normalizedWebsite !== websiteUrl) {
+      setWebsiteUrl(normalizedWebsite);
     }
 
     setStep(2);
     scrollStepContentToTop();
   };
 
-  const openConnectForm = (channelId: string) => {
-    setError(null);
-    setActiveConnectId(channelId);
-    setAccountHandleInput(connectedAccounts[channelId] ?? "");
+  const saveDraftBeforeRedirect = () => {
+    try {
+      const safeLogoPreview =
+        companyLogoPreview && companyLogoPreview.length <= 250000
+          ? companyLogoPreview
+          : null;
+      window.localStorage.setItem(
+        "desiqo_onboarding_draft",
+        JSON.stringify({
+          step: 4,
+          selectedPlan,
+          selectedBillingCycle,
+          websiteUrl,
+          companyName,
+          companyLogoName,
+          companyLogoPreview: safeLogoPreview,
+          industry,
+          companyEmail,
+          countryCode,
+          contactNumber,
+          companyAddress,
+          ownerName,
+          businessType,
+          productsServices,
+          targetAudience,
+          businessGoals,
+          preferredPlatforms,
+          brandColors,
+          brandFont,
+          guidelinesFileName,
+          eventCalendarFileName,
+          createCustomerAccount,
+          connectedAccounts,
+        })
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
   };
 
-  const saveAccountConnection = (channelId: string) => {
-    const trimmed = accountHandleInput.trim();
-    if (!trimmed) {
-      setError("Please enter your social profile URL or handle to connect.");
+  const handleOAuthConnect = async (channelId: string) => {
+    if (connectingPlatform) return;
+    setError(null);
+    setOauthStatusMessage(null);
+    setConnectingPlatform(channelId);
+    saveDraftBeforeRedirect();
+
+    const channelName =
+      CHANNEL_CARDS.find((c) => c.id === channelId)?.name || channelId;
+
+    try {
+      const res = await fastapiFetch(`/social/oauth/${channelId}/authorize`, {
+        method: "POST",
+        body: JSON.stringify({
+          action: "connect",
+          redirectAfter: "/onboarding?step=4",
+        }),
+      });
+      const data = (await res.json().catch(() => null)) as {
+        configured?: boolean;
+        setupRequired?: boolean;
+        authorizationUrl?: string;
+        message?: string;
+        detail?: string;
+      } | null;
+
+      if (res.ok && data?.configured && data.authorizationUrl) {
+        window.location.assign(data.authorizationUrl);
+        return;
+      }
+
+      setConnectingPlatform(null);
+      setError(
+        data?.message ||
+        data?.detail ||
+        `Setup required: Configure OAuth credentials for ${channelName}.`
+      );
+      scrollStepContentToTop();
+    } catch {
+      setConnectingPlatform(null);
+      setError(`Failed to start ${channelName} OAuth authorization flow.`);
+      scrollStepContentToTop();
+    }
+  };
+
+  const disconnectAccount = async (channelId: string) => {
+    if (disconnectingPlatform) return;
+    setError(null);
+    setOauthStatusMessage(null);
+    setDisconnectingPlatform(channelId);
+    const channelName =
+      CHANNEL_CARDS.find((c) => c.id === channelId)?.name || channelId;
+
+    try {
+      const res = await fastapiFetch(`/social/accounts/${channelId}/disconnect`, {
+        method: "POST",
+      });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => null)) as {
+          detail?: string;
+          message?: string;
+        } | null;
+        setError(
+          data?.detail || data?.message || `Could not disconnect ${channelName}.`
+        );
+        scrollStepContentToTop();
+        return;
+      }
+      setConnectedAccounts((prev) => {
+        const next = { ...prev };
+        delete next[channelId];
+        return next;
+      });
+      setOauthAccounts((prev) => ({
+        ...prev,
+        [channelId]: {
+          ...(prev[channelId] || { id: channelId, handle: "", accountName: "" }),
+          connected: false,
+          handle: "",
+          accountName: "",
+          pageName: null,
+        },
+      }));
+      setOauthStatusMessage(`${channelName} account disconnected.`);
+    } catch {
+      setError(`Failed to disconnect ${channelName}.`);
+      scrollStepContentToTop();
+    } finally {
+      setDisconnectingPlatform(null);
+    }
+  };
+
+  const handleContinueToSubscriptionStep = async () => {
+    setError(null);
+    const { error: validationError } = validateWebsiteForm();
+    if (validationError) {
+      setError(validationError);
+      setStep(1);
       scrollStepContentToTop();
       return;
     }
-    setError(null);
-    setConnectedAccounts((prev) => ({ ...prev, [channelId]: trimmed }));
-    setActiveConnectId(null);
-    setAccountHandleInput("");
-  };
-
-  const disconnectAccount = (channelId: string) => {
-    setError(null);
-    setConnectedAccounts((prev) => {
-      const next = { ...prev };
-      delete next[channelId];
-      return next;
-    });
-    if (activeConnectId === channelId) {
-      setActiveConnectId(null);
-      setAccountHandleInput("");
+    try {
+      await fastapiFetch("/onboarding/progress", {
+        method: "PUT",
+        body: JSON.stringify(buildOnboardingPayload()),
+      });
+    } catch {
+      // Draft localStorage also retains progress cleanly
     }
-  };
-
-  const handleOpenPreview = () => {
-    setError(null);
     setStep(3);
     scrollStepContentToTop();
   };
 
-  const handleOpenSubscriptionStep = () => {
-    setError(null);
-    setStep(4);
-    scrollStepContentToTop();
-  };
-
-  const handleFinalLaunch = async (
+  const handlePlanSelected = async (
     plan: SubscriptionPlanId,
     billingCycle: BillingCycle
   ) => {
-    if (completed) return;
+    if (savingPlan) return;
     setError(null);
+    setSavingPlan(plan);
     setSelectedPlan(plan);
+    setSelectedBillingCycle(billingCycle);
+
+    try {
+      await fastapiFetch("/onboarding/progress", {
+        method: "PUT",
+        body: JSON.stringify(buildOnboardingPayload(undefined, plan, billingCycle)),
+      });
+    } catch {
+      // Keep progress in localStorage draft so Step 4 can finish completion
+    } finally {
+      setSavingPlan(null);
+    }
+
+    setStep(4);
+    void refreshOnboardingSocialAccounts();
+    window.requestAnimationFrame(() => scrollStepContentToTop());
+  };
+
+  const hasConnectedSocialAccount =
+    Object.values(oauthAccounts).some((acc) => acc.connected) ||
+    Object.keys(connectedAccounts).length > 0;
+
+  const handleCompleteOnboarding = async () => {
+    if (completed || finishingOnboarding) return;
+    setError(null);
+
+    const { error: validationError } = validateWebsiteForm();
+    if (validationError) {
+      setError(validationError);
+      setStep(1);
+      scrollStepContentToTop();
+      return;
+    }
+
+    if (!selectedPlan) {
+      setError("Please choose a subscription plan before finishing onboarding.");
+      setStep(3);
+      return;
+    }
+
+    if (!hasConnectedSocialAccount) {
+      setError(
+        "Please connect at least one social media account before completing onboarding."
+      );
+      scrollStepContentToTop();
+      return;
+    }
+
+    setFinishingOnboarding(true);
+    try {
+      const res = await fastapiFetch("/onboarding/complete", {
+        method: "PUT",
+        body: JSON.stringify({
+          ...buildOnboardingPayload(undefined, selectedPlan, selectedBillingCycle),
+          requireConnected: true,
+        }),
+      });
+      const data = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        detail?: string;
+        message?: string;
+      } | null;
+
+      if (!res.ok) {
+        setFinishingOnboarding(false);
+        setError(
+          data?.detail ||
+          data?.message ||
+          "Could not complete onboarding. Please ensure all mandatory steps are finished."
+        );
+        scrollStepContentToTop();
+        return;
+      }
+    } catch {
+      setFinishingOnboarding(false);
+      setError("Network error while saving onboarding. Please try again.");
+      scrollStepContentToTop();
+      return;
+    }
+
     try {
       localStorage.setItem(
         "desiqo_onboarding_profile",
@@ -741,9 +1334,8 @@ export default function OnboardingPage() {
           eventCalendarFileName,
           createCustomerAccount,
           startupId,
-          connectedAccounts,
-          subscriptionPlan: plan,
-          billingCycle,
+          subscriptionPlan: selectedPlan,
+          billingCycle: selectedBillingCycle,
           completedAt: new Date().toISOString(),
         })
       );
@@ -752,45 +1344,7 @@ export default function OnboardingPage() {
       // Ignore storage write errors
     }
 
-    try {
-      await fastapiFetch("/onboarding/complete", {
-        method: "PUT",
-        body: JSON.stringify({
-          startupId,
-          ownerName: ownerName.trim(),
-          companyName: companyName.trim(),
-          industry,
-          companyEmail: companyEmail.trim(),
-          contactNumber: `${countryCode} ${contactNumber.trim()}`,
-          companyAddress: companyAddress.trim(),
-          websiteUrl,
-          productsServices: productsServices.trim(),
-          targetAudience,
-          businessGoals: businessGoals.trim(),
-          preferredPlatforms,
-          brandColors,
-          brandFont,
-          companyLogoKey,
-          companyLogoName,
-          guidelinesFileKey,
-          guidelinesFileName,
-          eventCalendarFileKey,
-          eventCalendarFileName,
-          templatePreferences: {
-            businessType,
-            preferredPlatforms,
-            brandColors,
-            brandFont,
-          },
-          connectedAccounts,
-          subscriptionPlan: plan,
-          billingCycle,
-        }),
-      });
-    } catch {
-      // Navigation proceeds to dashboard where profile can also be synced
-    }
-
+    setFinishingOnboarding(false);
     setCompleted(true);
     if (launchTimerRef.current !== null) window.clearTimeout(launchTimerRef.current);
     if (fallbackTimerRef.current !== null) window.clearTimeout(fallbackTimerRef.current);
@@ -819,8 +1373,8 @@ export default function OnboardingPage() {
         />
       </div>
 
-      {/* Fixed Top Header Bar matching auth header (Steps 1–3) */}
-      {step <= 3 && (
+      {/* Fixed Top Header Bar matching auth header (Steps 1, 2 & 4) */}
+      {step !== 3 && (
         <OnboardingHeader
           onBack={() => {
             setError(null);
@@ -834,11 +1388,11 @@ export default function OnboardingPage() {
         />
       )}
 
-      {/* Steps 1, 2 & 3: Fixed Card Top Info + Independently Scrollable Body + Fixed Card Bottom Bar */}
-      {step >= 1 && step <= 3 && (
+      {/* Steps 1 (Website Form), 2 (Preview & Confirm) & 4 (Connect Social): Fixed Card Top Info + Scrollable Body + Fixed Card Bottom Bar */}
+      {step !== 3 && (
         <div className="relative z-10 flex-1 min-h-0 w-full flex justify-center px-3 sm:px-6 py-2 sm:py-3">
           <div className="w-full max-w-[1000px] h-full flex flex-col overflow-hidden bg-[#FAF5ED]/96 backdrop-blur-2xl rounded-[24px] sm:rounded-[34px] shadow-[0_25px_60px_-15px_rgba(0,0,0,0.35),0_0_0_1px_rgba(255,255,255,0.75)_inset,0_0_40px_rgba(89,9,7,0.08)] border border-[#590907]/10">
-            {/* Fixed Card Top Section (Logo, 2-Step Stepper, Title & Subtitle) */}
+            {/* Fixed Card Top Section (Logo, 4-Step Stepper, Title & Subtitle) */}
             <div className="shrink-0 px-4 sm:px-9 pt-3.5 sm:pt-6 pb-3 sm:pb-4 border-b border-[#590907]/8">
               <div className="flex justify-center mb-2.5 sm:mb-4">
                 <Link
@@ -856,69 +1410,67 @@ export default function OnboardingPage() {
                 </Link>
               </div>
 
-              {step <= 2 && (
-                <div className="relative flex items-start justify-between mx-auto mb-5 sm:mb-6 max-w-[420px]">
-                  <div
-                    className="absolute top-[14px] left-[25%] right-[25%] h-[1.5px] bg-[#E2D4C4] pointer-events-none"
-                    aria-hidden="true"
-                  />
-                  <div
-                    className="absolute top-[14px] left-[25%] h-[1.5px] bg-[#590907] transition-all duration-300 pointer-events-none"
-                    style={{
-                      width: step === 1 ? "0%" : "50%",
-                    }}
-                    aria-hidden="true"
-                  />
+              <div className="relative flex items-start justify-between mx-auto mb-5 sm:mb-6 max-w-[600px]">
+                <div
+                  className="absolute top-[14px] left-[12.5%] right-[12.5%] h-[1.5px] bg-[#E2D4C4] pointer-events-none"
+                  aria-hidden="true"
+                />
+                <div
+                  className="absolute top-[14px] left-[12.5%] h-[1.5px] bg-[#590907] transition-all duration-300 pointer-events-none"
+                  style={{
+                    width: `${((Math.min(Math.max(step, 1), 4) - 1) / 3) * 75}%`,
+                  }}
+                  aria-hidden="true"
+                />
 
-                  {STEPS.map((item) => {
-                    const isActive = step === item.id;
-                    const isDone = step > item.id;
+                {STEPS.map((item) => {
+                  const isActive = step === item.id;
+                  const isDone = step > item.id;
 
-                    return (
+                  return (
+                    <div
+                      key={item.id}
+                      className="relative z-10 w-1/4 flex flex-col items-center text-center"
+                    >
                       <div
-                        key={item.id}
-                        className="relative z-10 w-1/2 flex flex-col items-center text-center"
+                        className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold transition-all ${isActive || isDone
+                          ? "bg-[#590907] text-[#FAF4EB] shadow-sm"
+                          : "bg-[#E5DACE] text-[#6E655E]"
+                          }`}
                       >
-                        <div
-                          className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold transition-all ${isActive || isDone
-                            ? "bg-[#590907] text-[#FAF4EB] shadow-sm"
-                            : "bg-[#E5DACE] text-[#6E655E]"
-                            }`}
-                        >
-                          {isDone ? <Check size={13} strokeWidth={3} /> : item.id}
-                        </div>
-                        <span
-                          className={`mt-2 text-[11px] sm:text-xs whitespace-nowrap ${isActive || isDone
-                            ? "font-bold text-[#590907]"
-                            : "font-medium text-[#5A6054]"
-                            }`}
-                        >
-                          {item.label}
-                        </span>
+                        {isDone ? <Check size={13} strokeWidth={3} /> : item.id}
                       </div>
-                    );
-                  })}
-                </div>
-              )}
+                      <span
+                        className={`mt-2 text-[10px] sm:text-xs whitespace-nowrap ${isActive || isDone
+                          ? "font-bold text-[#590907]"
+                          : "font-medium text-[#5A6054]"
+                          }`}
+                      >
+                        {item.label}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
 
               <div className="text-center">
                 <h1 className="text-xl sm:text-[28px] font-black text-[#4B0807] tracking-tight">
                   {step === 1
                     ? "Tell Us About Your Business"
                     : step === 2
-                      ? "Connect Your Social Presence"
-                      : "Preview & Confirm"}
+                      ? "Preview & Confirm"
+                      : "Connect Your Social Presence"}
                 </h1>
                 <p className="text-xs sm:text-sm font-medium text-[#6B655E] mt-1 max-w-[460px] mx-auto">
                   {step === 1
                     ? "Help us understand your company, brand identity and business goals."
                     : step === 2
-                      ? "Connect your business social media accounts to manage and grow your brand presence."
-                      : "Review your business information before continuing."}
+                      ? "Review your business information before choosing your subscription plan."
+                      : "Connect your business social media accounts to manage and grow your brand presence."}
                 </p>
               </div>
 
-              {step === 3 && (
+              {step === 2 && (
                 <div className="flex items-center gap-3 mt-4">
                   <div className="h-[1px] flex-1 bg-gradient-to-r from-transparent via-[#590907]/15 to-[#590907]/25" />
                   <span className="text-[#590907] text-xs select-none">✦</span>
@@ -939,6 +1491,13 @@ export default function OnboardingPage() {
                 </div>
               )}
 
+              {oauthStatusMessage && !completed && (
+                <div className="mb-4 p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 flex items-center gap-2.5 text-xs text-emerald-800 font-medium">
+                  <CheckCircle2 size={15} className="text-emerald-700 shrink-0" />
+                  <span>{oauthStatusMessage}</span>
+                </div>
+              )}
+
               {completed && (
                 <div className="mb-4 p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 flex items-center gap-2.5 text-xs text-emerald-800 font-medium">
                   <CheckCircle2 size={15} className="text-emerald-700 shrink-0" />
@@ -956,24 +1515,58 @@ export default function OnboardingPage() {
                         <StepBadge num="01" />
                         <div>
                           <h2 className="text-sm font-bold text-[#590907] leading-tight">
-                            Website Link
+                            Website Link <span className="text-[#9E1B18]">*</span>
                           </h2>
                           <p className="text-[11px] text-[#7A7269] mt-0.5">
-                            Provide your company&apos;s core information.
+                            Provide your company&apos;s valid website URL.
                           </p>
                         </div>
                       </div>
 
-                      <div className="bg-white border border-[#590907]/15 rounded-full px-4 py-3 flex items-center gap-2.5 shadow-[inset_0_1px_2px_rgba(89,9,7,0.04)] focus-within:border-[#590907]/50 focus-within:ring-2 focus-within:ring-[#590907]/10 transition-all">
+                      <div
+                        className={`bg-white border rounded-full px-4 py-3 flex items-center gap-2.5 shadow-[inset_0_1px_2px_rgba(89,9,7,0.04)] focus-within:ring-2 transition-all ${
+                          fieldErrors.websiteUrl
+                            ? "border-red-500/60 focus-within:border-red-600 focus-within:ring-red-500/10"
+                            : "border-[#590907]/15 focus-within:border-[#590907]/50 focus-within:ring-[#590907]/10"
+                        }`}
+                      >
                         <Link2 size={15} className="text-[#8E857D] shrink-0" />
                         <input
-                          type="text"
+                          type="url"
                           value={websiteUrl}
-                          onChange={(e) => setWebsiteUrl(e.target.value)}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setWebsiteUrl(val);
+                            setFieldErrors((prev) => {
+                              const next = { ...prev };
+                              if (!val.trim()) {
+                                delete next.websiteUrl;
+                              } else {
+                                const msg = validateWebsiteUrl(val);
+                                if (msg) next.websiteUrl = msg;
+                                else delete next.websiteUrl;
+                              }
+                              return next;
+                            });
+                          }}
+                          onBlur={() => {
+                            const msg = validateWebsiteUrl(websiteUrl);
+                            setFieldErrors((prev) => {
+                              const next = { ...prev };
+                              if (msg) next.websiteUrl = msg;
+                              else delete next.websiteUrl;
+                              return next;
+                            });
+                          }}
                           placeholder="Enter your website link (e.g. https://yourbusiness.com)"
                           className="w-full bg-transparent outline-none text-xs sm:text-[13px] text-[#220709] placeholder:text-[#8E857D]"
                         />
                       </div>
+                      {fieldErrors.websiteUrl && (
+                        <p className="mt-1.5 px-2 text-[11px] font-medium text-red-700">
+                          {fieldErrors.websiteUrl}
+                        </p>
+                      )}
                     </section>
 
                     {/* Section 02: Basic Company Details */}
@@ -993,14 +1586,64 @@ export default function OnboardingPage() {
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-4">
                         {/* Company Name */}
                         <div>
-                          <FieldLabel required>Company Name</FieldLabel>
+                          <div className="flex items-center justify-between gap-2">
+                            <FieldLabel required>Company Name</FieldLabel>
+                            <span className="text-[10px] text-[#7A7269] mb-1.5">
+                              {companyName.length}/{COMPANY_NAME_MAX_LENGTH}
+                            </span>
+                          </div>
                           <input
                             type="text"
+                            maxLength={COMPANY_NAME_MAX_LENGTH}
                             value={companyName}
-                            onChange={(e) => setCompanyName(e.target.value)}
-                            placeholder="Enter company name"
-                            className="w-full bg-white border border-[#590907]/15 rounded-xl px-3.5 py-2.5 text-xs text-[#220709] placeholder:text-[#8E857D] outline-none focus:border-[#590907]/50 focus:ring-2 focus:ring-[#590907]/10 transition-all"
+                            onChange={(e) => {
+                              const { value, hadInvalidChars, truncated } =
+                                sanitizeLettersAndSpacesInput(
+                                  e.target.value,
+                                  COMPANY_NAME_MAX_LENGTH
+                                );
+                              if (value !== e.target.value) {
+                                e.target.value = value;
+                              }
+                              setCompanyName(value);
+                              setFieldErrors((prev) => {
+                                const next = { ...prev };
+                                if (hadInvalidChars) {
+                                  next.companyName =
+                                    "Company Name allows only letters and spaces (no numbers or special characters).";
+                                } else if (truncated) {
+                                  next.companyName = `Company Name must not exceed ${COMPANY_NAME_MAX_LENGTH} characters.`;
+                                } else {
+                                  delete next.companyName;
+                                }
+                                return next;
+                              });
+                            }}
+                            onBlur={() => {
+                              const msg = validateLettersAndSpaces(
+                                companyName,
+                                "Company Name",
+                                COMPANY_NAME_MAX_LENGTH
+                              );
+                              setFieldErrors((prev) => {
+                                const next = { ...prev };
+                                if (msg) next.companyName = msg;
+                                else delete next.companyName;
+                                return next;
+                              });
+                            }}
+                            placeholder="Enter company name (letters and spaces only)"
+                            className={`w-full bg-white border rounded-xl px-3.5 py-2.5 text-xs text-[#220709] placeholder:text-[#8E857D] outline-none focus:ring-2 transition-all ${
+                              fieldErrors.companyName
+                                ? "border-red-500/60 focus:border-red-600 focus:ring-red-500/10"
+                                : "border-[#590907]/15 focus:border-[#590907]/50 focus:ring-[#590907]/10"
+                            }`}
                           />
+                          {fieldErrors.companyName && (
+                            <p className="mt-1 text-[11px] font-medium text-red-700">
+                              {fieldErrors.companyName}
+                            </p>
+                          )}
                         </div>
 
                         {/* Company Logo Upload */}
@@ -1071,76 +1714,199 @@ export default function OnboardingPage() {
                         {/* Company Email */}
                         <div>
                           <FieldLabel required>Company Email</FieldLabel>
-                          <div className="bg-white border border-[#590907]/15 rounded-xl px-3.5 py-2.5 flex items-center gap-2 focus-within:border-[#590907]/50 focus-within:ring-2 focus-within:ring-[#590907]/10 transition-all">
+                          <div
+                            className={`bg-white border rounded-xl px-3.5 py-2.5 flex items-center gap-2 focus-within:ring-2 transition-all ${
+                              fieldErrors.companyEmail
+                                ? "border-red-500/60 focus-within:border-red-600 focus-within:ring-red-500/10"
+                                : "border-[#590907]/15 focus-within:border-[#590907]/50 focus-within:ring-[#590907]/10"
+                            }`}
+                          >
                             <Mail size={14} className="text-[#8E857D] shrink-0" />
                             <input
                               type="email"
+                              inputMode="email"
                               value={companyEmail}
-                              onChange={(e) => setCompanyEmail(e.target.value)}
-                              placeholder="Enter company email"
+                              onChange={(e) => {
+                                const { value, blockedAfterDotCom } =
+                                  sanitizeCompanyEmailInput(
+                                    companyEmail,
+                                    e.target.value
+                                  );
+                                if (value !== e.target.value) {
+                                  e.target.value = value;
+                                }
+                                setCompanyEmail(value);
+                                setFieldErrors((prev) => {
+                                  const next = { ...prev };
+                                  if (blockedAfterDotCom) {
+                                    next.companyEmail =
+                                      "Additional characters or numbers after .com are not allowed.";
+                                  } else {
+                                    delete next.companyEmail;
+                                  }
+                                  return next;
+                                });
+                              }}
+                              onBlur={() => {
+                                const msg = validateCompanyEmail(companyEmail);
+                                setFieldErrors((prev) => {
+                                  const next = { ...prev };
+                                  if (msg) next.companyEmail = msg;
+                                  else delete next.companyEmail;
+                                  return next;
+                                });
+                              }}
+                              placeholder="Enter company email (e.g. name@company.com)"
                               className="w-full bg-transparent outline-none text-xs text-[#220709] placeholder:text-[#8E857D]"
                             />
                           </div>
+                          {fieldErrors.companyEmail && (
+                            <p className="mt-1 text-[11px] font-medium text-red-700">
+                              {fieldErrors.companyEmail}
+                            </p>
+                          )}
                         </div>
 
                         {/* Contact Number */}
                         <div>
-                          <FieldLabel required>Contact Number</FieldLabel>
+                          <div className="flex items-center justify-between gap-2">
+                            <FieldLabel required>Contact Number</FieldLabel>
+                            <span className="text-[10px] text-[#7A7269] mb-1.5">
+                              {contactNumber.length}/{INDIAN_MOBILE_LENGTH} digits
+                            </span>
+                          </div>
                           <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
-                            <div className="relative shrink-0 flex items-center bg-white border border-[#590907]/15 rounded-xl focus-within:border-[#590907]/50">
-                              {countryCode === "+91" && (
-                                <span
-                                  className="ml-2.5 w-4 h-3 rounded-[2px] overflow-hidden border border-black/10 flex flex-col shrink-0 pointer-events-none"
-                                  aria-hidden="true"
-                                >
-                                  <span className="flex-1 bg-[#FF9933]" />
-                                  <span className="flex-1 bg-white flex items-center justify-center">
-                                    <span className="w-1 h-1 rounded-full bg-[#000080]" />
-                                  </span>
-                                  <span className="flex-1 bg-[#138808]" />
-                                </span>
-                              )}
-                              <select
-                                value={countryCode}
-                                onChange={(e) => setCountryCode(e.target.value)}
-                                aria-label="Country code"
-                                className={`appearance-none bg-transparent pr-7 py-2.5 text-xs font-medium text-[#220709] outline-none cursor-pointer ${countryCode === "+91" ? "pl-1.5" : "pl-3"
-                                  }`}
+                            <div className="shrink-0 flex items-center gap-1.5 bg-white border border-[#590907]/15 rounded-xl px-3 py-2.5 text-xs font-semibold text-[#220709]">
+                              <span
+                                className="w-4 h-3 rounded-[2px] overflow-hidden border border-black/10 flex flex-col shrink-0 pointer-events-none"
+                                aria-hidden="true"
                               >
-                                {COUNTRY_CODES.map((c) => (
-                                  <option key={c.code} value={c.code}>
-                                    {c.code === "+91" ? "+91" : c.label}
-                                  </option>
-                                ))}
-                              </select>
-                              <ChevronDown
-                                size={12}
-                                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#6B655E] pointer-events-none"
-                              />
+                                <span className="flex-1 bg-[#FF9933]" />
+                                <span className="flex-1 bg-white flex items-center justify-center">
+                                  <span className="w-1 h-1 rounded-full bg-[#000080]" />
+                                </span>
+                                <span className="flex-1 bg-[#138808]" />
+                              </span>
+                              <span>+91</span>
                             </div>
                             <input
-                              type="tel"
+                              type="number"
+                              inputMode="numeric"
+                              min={0}
+                              step={1}
                               value={contactNumber}
-                              onChange={(e) => setContactNumber(e.target.value)}
-                              placeholder="Enter contact number"
-                              className="min-w-[140px] flex-1 bg-white border border-[#590907]/15 rounded-xl px-3.5 py-2.5 text-xs text-[#220709] placeholder:text-[#8E857D] outline-none focus:border-[#590907]/50 focus:ring-2 focus:ring-[#590907]/10 transition-all"
+                              onKeyDown={(e) => {
+                                if (["e", "E", "+", "-", "."].includes(e.key)) {
+                                  e.preventDefault();
+                                }
+                              }}
+                              onChange={(e) => {
+                                const { value, hadInvalidChars, truncated } =
+                                  sanitizeIndianMobileInput(e.target.value);
+                                if (value !== e.target.value) {
+                                  e.target.value = value;
+                                }
+                                setContactNumber(value);
+                                setFieldErrors((prev) => {
+                                  const next = { ...prev };
+                                  if (hadInvalidChars) {
+                                    next.contactNumber =
+                                      "Contact Number accepts numbers only.";
+                                  } else if (truncated) {
+                                    next.contactNumber =
+                                      "Indian mobile number must be exactly 10 digits.";
+                                  } else if (value.length === INDIAN_MOBILE_LENGTH) {
+                                    const msg = validateIndianMobileNumber(value);
+                                    if (msg) next.contactNumber = msg;
+                                    else delete next.contactNumber;
+                                  } else {
+                                    delete next.contactNumber;
+                                  }
+                                  return next;
+                                });
+                              }}
+                              onBlur={() => {
+                                const msg = validateIndianMobileNumber(contactNumber);
+                                setFieldErrors((prev) => {
+                                  const next = { ...prev };
+                                  if (msg) next.contactNumber = msg;
+                                  else delete next.contactNumber;
+                                  return next;
+                                });
+                              }}
+                              placeholder="10-digit Indian mobile number"
+                              className={`min-w-[140px] flex-1 bg-white border rounded-xl px-3.5 py-2.5 text-xs text-[#220709] placeholder:text-[#8E857D] outline-none focus:ring-2 transition-all [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${
+                                fieldErrors.contactNumber
+                                  ? "border-red-500/60 focus:border-red-600 focus:ring-red-500/10"
+                                  : "border-[#590907]/15 focus:border-[#590907]/50 focus:ring-[#590907]/10"
+                              }`}
                             />
                           </div>
+                          {fieldErrors.contactNumber && (
+                            <p className="mt-1 text-[11px] font-medium text-red-700">
+                              {fieldErrors.contactNumber}
+                            </p>
+                          )}
                         </div>
 
                         {/* Company Address */}
                         <div>
-                          <FieldLabel required>Company Address</FieldLabel>
-                          <div className="bg-white border border-[#590907]/15 rounded-xl px-3.5 py-2.5 flex items-center gap-2 focus-within:border-[#590907]/50 focus-within:ring-2 focus-within:ring-[#590907]/10 transition-all">
+                          <div className="flex items-center justify-between gap-2">
+                            <FieldLabel required>Company Address</FieldLabel>
+                            <span className="text-[10px] text-[#7A7269] mb-1.5">
+                              {companyAddress.length}/{COMPANY_ADDRESS_MAX_LENGTH}
+                            </span>
+                          </div>
+                          <div
+                            className={`bg-white border rounded-xl px-3.5 py-2.5 flex items-center gap-2 focus-within:ring-2 transition-all ${
+                              fieldErrors.companyAddress
+                                ? "border-red-500/60 focus-within:border-red-600 focus-within:ring-red-500/10"
+                                : "border-[#590907]/15 focus-within:border-[#590907]/50 focus-within:ring-[#590907]/10"
+                            }`}
+                          >
                             <MapPin size={14} className="text-[#8E857D] shrink-0" />
                             <input
                               type="text"
+                              maxLength={COMPANY_ADDRESS_MAX_LENGTH}
                               value={companyAddress}
-                              onChange={(e) => setCompanyAddress(e.target.value)}
-                              placeholder="Enter company address"
+                              onChange={(e) => {
+                                const { value, hadInvalidChars, truncated } =
+                                  sanitizeCompanyAddressInput(e.target.value);
+                                if (value !== e.target.value) {
+                                  e.target.value = value;
+                                }
+                                setCompanyAddress(value);
+                                setFieldErrors((prev) => {
+                                  const next = { ...prev };
+                                  if (hadInvalidChars) {
+                                    next.companyAddress =
+                                      "Company Address can only contain letters, numbers, spaces, and common symbols (, . - / # & ( ) : ').";
+                                  } else if (truncated) {
+                                    next.companyAddress = `Company Address must not exceed ${COMPANY_ADDRESS_MAX_LENGTH} characters.`;
+                                  } else {
+                                    delete next.companyAddress;
+                                  }
+                                  return next;
+                                });
+                              }}
+                              onBlur={() => {
+                                const msg = validateCompanyAddress(companyAddress);
+                                setFieldErrors((prev) => {
+                                  const next = { ...prev };
+                                  if (msg) next.companyAddress = msg;
+                                  else delete next.companyAddress;
+                                  return next;
+                                });
+                              }}
+                              placeholder="Enter company address (max 100 chars)"
                               className="w-full bg-transparent outline-none text-xs text-[#220709] placeholder:text-[#8E857D]"
                             />
                           </div>
+                          {fieldErrors.companyAddress && (
+                            <p className="mt-1 text-[11px] font-medium text-red-700">
+                              {fieldErrors.companyAddress}
+                            </p>
+                          )}
                         </div>
                       </div>
                     </section>
@@ -1161,17 +1927,69 @@ export default function OnboardingPage() {
                         </div>
 
                         <div>
-                          <FieldLabel required>Founder / Owner Name</FieldLabel>
-                          <div className="bg-white border border-[#590907]/15 rounded-xl px-3.5 py-2.5 flex items-center gap-2 focus-within:border-[#590907]/50 focus-within:ring-2 focus-within:ring-[#590907]/10 transition-all">
+                          <div className="flex items-center justify-between gap-2">
+                            <FieldLabel required>Founder / Owner Name</FieldLabel>
+                            <span className="text-[10px] text-[#7A7269] mb-1.5">
+                              {ownerName.length}/{OWNER_NAME_MAX_LENGTH}
+                            </span>
+                          </div>
+                          <div
+                            className={`bg-white border rounded-xl px-3.5 py-2.5 flex items-center gap-2 focus-within:ring-2 transition-all ${
+                              fieldErrors.ownerName
+                                ? "border-red-500/60 focus-within:border-red-600 focus-within:ring-red-500/10"
+                                : "border-[#590907]/15 focus-within:border-[#590907]/50 focus-within:ring-[#590907]/10"
+                            }`}
+                          >
                             <User size={14} className="text-[#8E857D] shrink-0" />
                             <input
                               type="text"
+                              maxLength={OWNER_NAME_MAX_LENGTH}
                               value={ownerName}
-                              onChange={(e) => setOwnerName(e.target.value)}
-                              placeholder="Enter founder / owner name"
+                              onChange={(e) => {
+                                const { value, hadInvalidChars, truncated } =
+                                  sanitizeLettersAndSpacesInput(
+                                    e.target.value,
+                                    OWNER_NAME_MAX_LENGTH
+                                  );
+                                if (value !== e.target.value) {
+                                  e.target.value = value;
+                                }
+                                setOwnerName(value);
+                                setFieldErrors((prev) => {
+                                  const next = { ...prev };
+                                  if (hadInvalidChars) {
+                                    next.ownerName =
+                                      "Founder / Owner Name allows only letters and spaces.";
+                                  } else if (truncated) {
+                                    next.ownerName = `Founder / Owner Name must not exceed ${OWNER_NAME_MAX_LENGTH} characters.`;
+                                  } else {
+                                    delete next.ownerName;
+                                  }
+                                  return next;
+                                });
+                              }}
+                              onBlur={() => {
+                                const msg = validateLettersAndSpaces(
+                                  ownerName,
+                                  "Founder / Owner Name",
+                                  OWNER_NAME_MAX_LENGTH
+                                );
+                                setFieldErrors((prev) => {
+                                  const next = { ...prev };
+                                  if (msg) next.ownerName = msg;
+                                  else delete next.ownerName;
+                                  return next;
+                                });
+                              }}
+                              placeholder="Letters and spaces only (max 25 chars)"
                               className="w-full bg-transparent outline-none text-xs text-[#220709] placeholder:text-[#8E857D]"
                             />
                           </div>
+                          {fieldErrors.ownerName && (
+                            <p className="mt-1 text-[11px] font-medium text-red-700">
+                              {fieldErrors.ownerName}
+                            </p>
+                          )}
                         </div>
                       </div>
                     </section>
@@ -1259,17 +2077,69 @@ export default function OnboardingPage() {
 
                         {/* Business Goals */}
                         <div>
-                          <FieldLabel required>Business Goals</FieldLabel>
-                          <div className="bg-white border border-[#590907]/15 rounded-xl px-3.5 py-2.5 flex items-center gap-2 focus-within:border-[#590907]/50 focus-within:ring-2 focus-within:ring-[#590907]/10 transition-all">
+                          <div className="flex items-center justify-between gap-2">
+                            <FieldLabel required>Business Goals</FieldLabel>
+                            <span className="text-[10px] text-[#7A7269] mb-1.5">
+                              {businessGoals.length}/{BUSINESS_GOALS_MAX_LENGTH}
+                            </span>
+                          </div>
+                          <div
+                            className={`bg-white border rounded-xl px-3.5 py-2.5 flex items-center gap-2 focus-within:ring-2 transition-all ${
+                              fieldErrors.businessGoals
+                                ? "border-red-500/60 focus-within:border-red-600 focus-within:ring-red-500/10"
+                                : "border-[#590907]/15 focus-within:border-[#590907]/50 focus-within:ring-[#590907]/10"
+                            }`}
+                          >
                             <Target size={14} className="text-[#8E857D] shrink-0" />
                             <input
                               type="text"
+                              maxLength={BUSINESS_GOALS_MAX_LENGTH}
                               value={businessGoals}
-                              onChange={(e) => setBusinessGoals(e.target.value)}
-                              placeholder="Enter your business goals"
+                              onChange={(e) => {
+                                const { value, hadInvalidChars, truncated } =
+                                  sanitizeLettersAndSpacesInput(
+                                    e.target.value,
+                                    BUSINESS_GOALS_MAX_LENGTH
+                                  );
+                                if (value !== e.target.value) {
+                                  e.target.value = value;
+                                }
+                                setBusinessGoals(value);
+                                setFieldErrors((prev) => {
+                                  const next = { ...prev };
+                                  if (hadInvalidChars) {
+                                    next.businessGoals =
+                                      "Business Goals allows only letters and spaces.";
+                                  } else if (truncated) {
+                                    next.businessGoals = `Business Goals must not exceed ${BUSINESS_GOALS_MAX_LENGTH} characters.`;
+                                  } else {
+                                    delete next.businessGoals;
+                                  }
+                                  return next;
+                                });
+                              }}
+                              onBlur={() => {
+                                const msg = validateLettersAndSpaces(
+                                  businessGoals,
+                                  "Business Goals",
+                                  BUSINESS_GOALS_MAX_LENGTH
+                                );
+                                setFieldErrors((prev) => {
+                                  const next = { ...prev };
+                                  if (msg) next.businessGoals = msg;
+                                  else delete next.businessGoals;
+                                  return next;
+                                });
+                              }}
+                              placeholder="Letters and spaces only (max 25 chars)"
                               className="w-full bg-transparent outline-none text-xs text-[#220709] placeholder:text-[#8E857D]"
                             />
                           </div>
+                          {fieldErrors.businessGoals && (
+                            <p className="mt-1 text-[11px] font-medium text-red-700">
+                              {fieldErrors.businessGoals}
+                            </p>
+                          )}
                         </div>
 
                         {/* Preferred Social Platforms */}
@@ -1512,12 +2382,19 @@ export default function OnboardingPage() {
                 </form>
               )}
 
-              {/* STEP 2: Connect Your Social Presence */}
-              {step === 2 && (
+              {/* STEP 4: Connect Your Social Presence */}
+              {step === 4 && (
                 <div className="space-y-4">
                   {CHANNEL_CARDS.map((channel) => {
-                    const connectedHandle = connectedAccounts[channel.id];
-                    const isConnecting = activeConnectId === channel.id;
+                    const oauthInfo = oauthAccounts[channel.id];
+                    const isConnected = Boolean(
+                      oauthInfo?.connected || connectedAccounts[channel.id]
+                    );
+                    const connectedHandle =
+                      oauthInfo?.handle || connectedAccounts[channel.id] || "";
+                    const connectedName = oauthInfo?.accountName || "";
+                    const isRedirecting = connectingPlatform === channel.id;
+                    const isDisconnecting = disconnectingPlatform === channel.id;
 
                     return (
                       <div
@@ -1532,46 +2409,52 @@ export default function OnboardingPage() {
                               <h2 className="text-sm sm:text-[15px] font-bold text-[#4B0807] leading-tight">
                                 {channel.name}
                               </h2>
-                              <p className="text-[11px] sm:text-xs text-[#6B655E] mt-1 leading-relaxed max-w-[330px]">
+                              <p className="text-[11px] sm:text-xs text-[#6B655E] mt-1 leading-relaxed max-w-[360px]">
                                 {channel.desc}
                               </p>
                             </div>
                           </div>
 
-                          {/* Right: Status Dot + Connect Account Button */}
+                          {/* Right: Status Dot + OAuth Connect / Disconnect */}
                           <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2.5 sm:gap-5 shrink-0">
-                            <div className="flex items-center gap-1.5 text-[11px] sm:text-xs font-medium">
+                            <div className="flex items-center gap-1.5 text-[11px] sm:text-xs font-medium whitespace-nowrap">
                               <span
-                                className={`w-1.5 h-1.5 rounded-full shrink-0 ${connectedHandle ? "bg-emerald-600" : "bg-[#B9A898]"
+                                className={`w-1.5 h-1.5 rounded-full shrink-0 ${isConnected ? "bg-emerald-600" : "bg-[#B9A898]"
                                   }`}
                               />
                               <span
                                 className={
-                                  connectedHandle
-                                    ? "text-emerald-800 font-semibold"
-                                    : "text-[#7A7269]"
+                                  isConnected
+                                    ? "text-emerald-800 font-semibold whitespace-nowrap"
+                                    : "text-[#7A7269] whitespace-nowrap"
                                 }
                               >
-                                {connectedHandle ? "Connected" : "Not Connected"}
+                                {isConnected ? "Connected" : "Not Connected"}
                               </span>
                             </div>
 
-                            {connectedHandle ? (
+                            {isConnected ? (
                               <div className="flex items-center gap-2">
                                 <button
                                   type="button"
-                                  onClick={() => openConnectForm(channel.id)}
-                                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white border border-emerald-700/25 hover:border-emerald-700/50 text-emerald-800 text-xs font-bold transition-all cursor-pointer"
+                                  disabled={isRedirecting || isDisconnecting}
+                                  onClick={() => void handleOAuthConnect(channel.id)}
+                                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white border border-emerald-700/25 hover:border-emerald-700/50 disabled:opacity-65 text-emerald-800 text-xs font-bold transition-all cursor-pointer"
                                 >
-                                  <Check size={13} strokeWidth={2.5} />
-                                  <span>Connected</span>
+                                  {isRedirecting ? (
+                                    <RefreshCw size={13} className="animate-spin" />
+                                  ) : (
+                                    <Check size={13} strokeWidth={2.5} />
+                                  )}
+                                  <span>{isRedirecting ? "Redirecting..." : "Connected"}</span>
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => disconnectAccount(channel.id)}
+                                  disabled={isDisconnecting || isRedirecting}
+                                  onClick={() => void disconnectAccount(channel.id)}
                                   title={`Disconnect ${channel.name}`}
                                   aria-label={`Disconnect ${channel.name}`}
-                                  className="w-8 h-8 rounded-full bg-white border border-[#590907]/15 hover:border-red-600/40 text-[#7A7269] hover:text-red-700 flex items-center justify-center transition-colors cursor-pointer"
+                                  className="w-8 h-8 rounded-full bg-white border border-[#590907]/15 hover:border-red-600/40 disabled:opacity-65 text-[#7A7269] hover:text-red-700 flex items-center justify-center transition-colors cursor-pointer"
                                 >
                                   <X size={13} />
                                 </button>
@@ -1579,69 +2462,39 @@ export default function OnboardingPage() {
                             ) : (
                               <button
                                 type="button"
-                                onClick={() => openConnectForm(channel.id)}
-                                className="inline-flex items-center gap-1.5 sm:gap-2 px-4 sm:px-5 py-2 sm:py-2.5 rounded-full bg-gradient-to-r from-[#590907] via-[#480806] to-[#2e0504] hover:from-[#6e0c09] hover:to-[#3e0705] text-[#FAF4EB] text-xs font-bold whitespace-nowrap shadow-[0_6px_14px_rgba(89,9,7,0.24)] hover:-translate-y-0.5 transition-all cursor-pointer"
+                                disabled={Boolean(connectingPlatform)}
+                                onClick={() => void handleOAuthConnect(channel.id)}
+                                className="inline-flex items-center gap-1.5 sm:gap-2 px-4 sm:px-5 py-2 sm:py-2.5 rounded-full bg-gradient-to-r from-[#590907] via-[#480806] to-[#2e0504] hover:from-[#6e0c09] hover:to-[#3e0705] disabled:opacity-65 text-[#FAF4EB] text-xs font-bold whitespace-nowrap shadow-[0_6px_14px_rgba(89,9,7,0.24)] hover:-translate-y-0.5 transition-all cursor-pointer"
                               >
-                                <Link2 size={13} />
-                                <span>Connect Account</span>
+                                {isRedirecting ? (
+                                  <RefreshCw size={13} className="animate-spin" />
+                                ) : (
+                                  <Link2 size={13} />
+                                )}
+                                <span>{isRedirecting ? "Redirecting..." : "Connect Account"}</span>
                               </button>
                             )}
                           </div>
                         </div>
 
-                        {/* Connected Handle Summary */}
-                        {connectedHandle && !isConnecting && (
+                        {/* Connected OAuth Account Summary */}
+                        {isConnected && (connectedHandle || connectedName) && (
                           <div className="mt-3 pt-2.5 border-t border-[#590907]/8 flex items-center justify-between text-[11px] text-[#5A6054]">
                             <span className="truncate">
-                              Linked account:{" "}
-                              <strong className="text-[#220709]">{connectedHandle}</strong>
+                              Authorized account:{" "}
+                              <strong className="text-[#220709]">
+                                {connectedHandle || connectedName}
+                              </strong>
+                              {oauthInfo?.pageName ? ` · Page: ${oauthInfo.pageName}` : ""}
                             </span>
                             <button
                               type="button"
-                              onClick={() => openConnectForm(channel.id)}
-                              className="text-[#590907] font-semibold hover:underline cursor-pointer shrink-0 ml-2"
+                              disabled={isRedirecting}
+                              onClick={() => void handleOAuthConnect(channel.id)}
+                              className="text-[#590907] font-semibold hover:underline cursor-pointer shrink-0 ml-2 disabled:opacity-65"
                             >
-                              Edit
+                              {isRedirecting ? "Redirecting..." : "Reconnect"}
                             </button>
-                          </div>
-                        )}
-
-                        {/* Inline Connect Account Input Panel */}
-                        {isConnecting && (
-                          <div className="mt-4 pt-3.5 border-t border-[#590907]/10 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-                            <input
-                              type="text"
-                              value={accountHandleInput}
-                              onChange={(e) => setAccountHandleInput(e.target.value)}
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter") {
-                                  e.preventDefault();
-                                  saveAccountConnection(channel.id);
-                                }
-                              }}
-                              placeholder={channel.placeholder}
-                              autoFocus
-                              className="flex-1 bg-white border border-[#590907]/20 rounded-xl px-3.5 py-2 text-xs text-[#220709] placeholder:text-[#8E857D] outline-none focus:border-[#590907]/50 focus:ring-2 focus:ring-[#590907]/10"
-                            />
-                            <div className="flex items-center gap-2 justify-end">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setActiveConnectId(null);
-                                  setAccountHandleInput("");
-                                }}
-                                className="px-4 py-2 rounded-full bg-white border border-[#590907]/20 text-[#5A6054] hover:text-[#220709] text-xs font-semibold cursor-pointer"
-                              >
-                                Cancel
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => saveAccountConnection(channel.id)}
-                                className="px-5 py-2 rounded-full bg-[#590907] hover:bg-[#420605] text-[#FAF4EB] text-xs font-bold cursor-pointer"
-                              >
-                                Save
-                              </button>
-                            </div>
                           </div>
                         )}
                       </div>
@@ -1650,8 +2503,8 @@ export default function OnboardingPage() {
                 </div>
               )}
 
-              {/* STEP 3: Preview & Confirm */}
-              {step === 3 && (
+              {/* STEP 2: Preview & Confirm */}
+              {step === 2 && (
                 <div className="space-y-4">
                   {/* 1. Website Information */}
                   <section className="bg-[#FAF6F0] border border-[#590907]/12 rounded-2xl p-5 sm:p-6 shadow-[0_2px_10px_rgba(89,9,7,0.03)]">
@@ -1951,48 +2804,6 @@ export default function OnboardingPage() {
                       </div>
                     </section>
                   </div>
-
-                  {/* 4. Connected Channels */}
-                  <section className="bg-[#FAF6F0] border border-[#590907]/12 rounded-2xl p-5 sm:p-6 shadow-[0_2px_10px_rgba(89,9,7,0.03)] min-w-0 overflow-hidden">
-                    <PreviewCardHeader
-                      icon={<Share2 size={15} />}
-                      title="Connected Channels"
-                      onEdit={() => {
-                        setError(null);
-                        setStep(2);
-                        scrollStepContentToTop();
-                      }}
-                    />
-
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                      {CHANNEL_CARDS.map((ch) => {
-                        const handle = connectedAccounts[ch.id];
-                        return (
-                          <div
-                            key={ch.id}
-                            className="bg-white border border-[#590907]/12 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2 shadow-2xs"
-                          >
-                            <div className="flex items-center gap-2 min-w-0">
-                              <PlatformIcon id={ch.id} />
-                              <span className="text-xs font-bold text-[#220709] truncate">
-                                {ch.name}
-                              </span>
-                            </div>
-                            {handle ? (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/12 text-emerald-700 text-[10px] font-semibold shrink-0">
-                                <Check size={10} strokeWidth={3} />
-                                <span>Connected</span>
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[#F3EAE0] text-[#7A7269] text-[10px] font-medium shrink-0">
-                                Not Connected
-                              </span>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </section>
                 </div>
               )}
             </div>
@@ -2022,40 +2833,35 @@ export default function OnboardingPage() {
                   form="step1-business-form"
                   className="inline-flex items-center gap-1.5 sm:gap-2 px-5 sm:px-7 py-2 sm:py-2.5 rounded-full bg-gradient-to-r from-[#590907] via-[#480806] to-[#2e0504] hover:from-[#6e0c09] hover:to-[#3e0705] text-[#FAF4EB] text-xs font-bold whitespace-nowrap shadow-[0_6px_16px_rgba(89,9,7,0.28)] hover:-translate-y-0.5 transition-all cursor-pointer"
                 >
-                  <span>Next</span>
+                  <span>Continue</span>
                   <ArrowRight size={13} className="stroke-[2.5]" />
                 </button>
               )}
 
               {step === 2 && (
-                <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={handleOpenPreview}
-                    className="inline-flex items-center gap-1.5 sm:gap-2 px-3.5 sm:px-6 py-2 sm:py-2.5 rounded-full bg-white border border-[#590907]/25 hover:border-[#590907]/50 text-[#590907] text-xs font-bold whitespace-nowrap shadow-xs transition-all cursor-pointer"
-                  >
-                    <Eye size={14} />
-                    <span>Preview</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleOpenPreview}
-                    className="inline-flex items-center gap-1.5 sm:gap-2 px-4 sm:px-7 py-2 sm:py-2.5 rounded-full bg-gradient-to-r from-[#590907] via-[#480806] to-[#2e0504] hover:from-[#6e0c09] hover:to-[#3e0705] text-[#FAF4EB] text-xs font-bold whitespace-nowrap shadow-[0_6px_16px_rgba(89,9,7,0.28)] hover:-translate-y-0.5 transition-all cursor-pointer"
-                  >
-                    <span>Next</span>
-                    <ArrowRight size={13} className="stroke-[2.5]" />
-                  </button>
-                </div>
-              )}
-
-              {step === 3 && (
                 <button
                   type="button"
-                  onClick={handleOpenSubscriptionStep}
+                  onClick={() => void handleContinueToSubscriptionStep()}
                   className="inline-flex items-center gap-1.5 sm:gap-2 px-5 sm:px-7 py-2 sm:py-2.5 rounded-full bg-gradient-to-r from-[#590907] via-[#480806] to-[#2e0504] hover:from-[#6e0c09] hover:to-[#3e0705] text-[#FAF4EB] text-xs font-bold whitespace-nowrap shadow-[0_6px_16px_rgba(89,9,7,0.28)] hover:-translate-y-0.5 transition-all cursor-pointer"
                 >
                   <span>Continue</span>
-                  <ArrowRight size={13} />
+                  <ArrowRight size={13} className="stroke-[2.5]" />
+                </button>
+              )}
+
+              {step === 4 && (
+                <button
+                  type="button"
+                  disabled={finishingOnboarding || completed}
+                  onClick={() => void handleCompleteOnboarding()}
+                  className="inline-flex items-center gap-1.5 sm:gap-2 px-5 sm:px-7 py-2 sm:py-2.5 rounded-full bg-gradient-to-r from-[#590907] via-[#480806] to-[#2e0504] hover:from-[#6e0c09] hover:to-[#3e0705] disabled:opacity-65 text-[#FAF4EB] text-xs font-bold whitespace-nowrap shadow-[0_6px_16px_rgba(89,9,7,0.28)] hover:-translate-y-0.5 transition-all cursor-pointer"
+                >
+                  <span>
+                    {finishingOnboarding
+                      ? "Completing Setup..."
+                      : "Complete Setup & Go to Dashboard"}
+                  </span>
+                  <ArrowRight size={13} className="stroke-[2.5]" />
                 </button>
               )}
             </div>
@@ -2063,25 +2869,25 @@ export default function OnboardingPage() {
         </div>
       )}
 
-      {/* Step 4: Subscription Plans (Immediately after Preview & Confirm) */}
-      {step === 4 && (
+      {/* Step 3: Subscription Plans (After Preview & Confirm, before Connect Your Social Presence) */}
+      {step === 3 && (
         <div className="relative z-10 flex-1 min-h-0 w-full flex justify-center px-3 sm:px-6 py-2 sm:py-5 overflow-hidden">
           <div className="w-full max-w-[1120px] h-full flex flex-col overflow-hidden bg-[#FAF5ED]/96 backdrop-blur-2xl rounded-[24px] sm:rounded-[34px] shadow-[0_25px_60px_-15px_rgba(0,0,0,0.35),0_0_0_1px_rgba(255,255,255,0.75)_inset,0_0_40px_rgba(89,9,7,0.08)] border border-[#590907]/10">
             <SubscriptionPlansStep
-              onSelectPlan={handleFinalLaunch}
+              onSelectPlan={handlePlanSelected}
               onBackToPreview={() => {
                 setError(null);
-                setStep(1);
+                setStep(2);
                 window.requestAnimationFrame(() => scrollStepContentToTop());
               }}
-              submittingPlan={selectedPlan}
+              submittingPlan={savingPlan}
             />
           </div>
         </div>
       )}
 
       {/* Fixed Bottom Footer */}
-      {step !== 4 && <footer className="relative z-20 shrink-0 py-1.5 sm:py-2" />}
+      {step !== 3 && <footer className="relative z-20 shrink-0 py-1.5 sm:py-2" />}
     </main>
   );
 }

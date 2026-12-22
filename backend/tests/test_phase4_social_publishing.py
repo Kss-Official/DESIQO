@@ -919,7 +919,7 @@ def test_phase4_instagram_refresh_fb_exchange_and_oauth_state_validation():
         # 5. Callback consumes state, upgrades token via fb_exchange_token, and rejects state replay
         mode["refresh_ok"] = True
         cb_res = client.get(
-            f"/api/v1/social/oauth/instagram/callback?code=meta-code-1&state={state_val}",
+            f"/api/v1/social/oauth/instagram/callback?code=meta-code-1%23_&state={state_val}",
             follow_redirects=False,
         )
         assert cb_res.status_code == 307
@@ -1464,6 +1464,7 @@ def test_shared_workspace_instagram_access_permissions_and_duplicate_prevention(
             json={"action": "connect", "redirectAfter": "/dashboard?section=social-accounts"},
         )
         assert auth_res.status_code == 200
+        assert auth_res.json()["authorizationUrl"].startswith("https://www.facebook.com/v20.0/dialog/oauth?")
         state_val = list(stored_states.keys())[0]
 
         cb_res = client.get(
@@ -1806,4 +1807,166 @@ def test_multi_workspace_switching_isolation_and_preserved_ownership():
         assert soc_foreign.status_code == 200
         assert soc_foreign.json()["startupId"] in ("DSQ-STARTUP-5AF8EA62", "DSQ-STARTUP-2A4CEE77")
         assert soc_foreign.json()["startupId"] != "DSQ-STARTUP-UNAUTHORIZED"
+
+
+def test_onboarding_direct_oauth_authorize_all_platforms_and_callback_redirect():
+    ctx = _ctx(startup_id="DSQ-STARTUP-ONBOARD1")
+    stored_states = {}
+    stored_accounts = {}
+
+    class _OnboardingOAuthCursor:
+        def __init__(self):
+            self.last_sql = ""
+            self.last_params = ()
+
+        def execute(self, sql, params=None):
+            self.last_sql = sql
+            self.last_params = params or ()
+            if "INSERT INTO public.oauth_states" in sql:
+                stored_states[params[0]] = {
+                    "state": params[0],
+                    "startup_id": params[1],
+                    "user_id": params[2],
+                    "platform": params[3],
+                    "action": params[4],
+                    "code_verifier": params[5],
+                    "redirect_after": params[6],
+                    "expires_at": params[7],
+                }
+            elif "INSERT INTO public.social_accounts" in sql:
+                stored_accounts[(params[1], params[2])] = {
+                    "id": params[0],
+                    "startup_id": params[1],
+                    "platform": params[2],
+                    "account_name": params[3],
+                    "account_handle": params[4],
+                    "external_account_id": params[5],
+                    "connection_status": "connected",
+                    "token_health": "Active",
+                    "followers_count": params[6],
+                    "access_token_encrypted": params[7],
+                    "refresh_token_encrypted": params[8],
+                    "token_expires_at": params[9],
+                    "scopes": json.loads(params[10]),
+                    "metadata": json.loads(params[11]),
+                }
+
+        def fetchone(self):
+            if "DELETE FROM public.oauth_states" in self.last_sql:
+                return stored_states.pop(self.last_params[0], None)
+            return None
+
+    @contextmanager
+    def fake_cursor(commit=False):
+        yield _OnboardingOAuthCursor()
+
+    async def li_handler(method, url, **kwargs):
+        if "oauth/v2/accessToken" in url:
+            return httpx.Response(
+                200,
+                json={"access_token": "li-onboard-access-tok", "expires_in": 5184000},
+            )
+        return httpx.Response(
+            200,
+            json={"sub": "li-sub-77", "name": "DesiQo Founder", "email": "founder@desiqo.test"},
+        )
+
+    expected_prefixes = {
+        "instagram": "https://www.facebook.com/v20.0/dialog/oauth?",
+        "facebook": "https://www.facebook.com/v20.0/dialog/oauth?",
+        "linkedin": "https://www.linkedin.com/oauth/v2/authorization?",
+        "twitter": "https://twitter.com/i/oauth2/authorize?",
+    }
+
+    with patch("app.api.deps.verify_neon_auth_token", return_value=ctx.user), patch(
+        "app.api.deps.ensure_user_provisioned", return_value=ctx
+    ), patch("app.core.config.settings.META_APP_ID", "meta-cid"), patch(
+        "app.core.config.settings.META_APP_SECRET", "meta-csec"
+    ), patch("app.core.config.settings.LINKEDIN_CLIENT_ID", "li-cid"), patch(
+        "app.core.config.settings.LINKEDIN_CLIENT_SECRET", "li-csec"
+    ), patch("app.core.config.settings.X_CLIENT_ID", "x-cid"), patch(
+        "app.core.config.settings.X_CLIENT_SECRET", "x-csec"
+    ), patch("app.api.v1.endpoints.social.get_db_cursor", fake_cursor), patch(
+        "app.api.v1.endpoints.social.write_audit_log"
+    ), patch(
+        "app.api.v1.endpoints.social.httpx.AsyncClient",
+        side_effect=lambda **kw: _FakeAsyncClient(li_handler, **kw),
+    ):
+        for platform, prefix in expected_prefixes.items():
+            auth_res = client.post(
+                f"/api/v1/social/oauth/{platform}/authorize",
+                headers={"Authorization": "Bearer dummy"},
+                json={"action": "connect", "redirectAfter": "/onboarding?step=4"},
+            )
+            assert auth_res.status_code == 200
+            body = auth_res.json()
+            assert body["ok"] is True
+            assert body["configured"] is True
+            assert body["authorizationUrl"].startswith(prefix)
+            if platform == "twitter":
+                assert "code_challenge_method=S256" in body["authorizationUrl"]
+
+        li_state = next(
+            s for s, row in stored_states.items() if row["platform"] == "linkedin"
+        )
+        cb_res = client.get(
+            f"/api/v1/social/oauth/linkedin/callback?code=li-code-1&state={li_state}",
+            follow_redirects=False,
+        )
+        assert cb_res.status_code == 307
+        assert cb_res.headers["location"].endswith("/onboarding?step=4&oauth=success&platform=linkedin")
+        assert decrypt_secret(
+            stored_accounts[(ctx.startup_id, "linkedin")]["access_token_encrypted"]
+        ) == "li-onboard-access-tok"
+
+
+def test_meta_instagram_readiness_and_backend_env_file():
+    from pathlib import Path
+    from app.core.config import _BACKEND_ENV_FILE
+
+    assert Path(_BACKEND_ENV_FILE).name == ".env"
+    assert Path(_BACKEND_ENV_FILE).parent.name == "backend"
+
+    ctx = _ctx()
+
+    class _EmptyCursor:
+        def execute(self, *_args, **_kwargs):
+            return None
+
+        def fetchall(self):
+            return []
+
+    @contextmanager
+    def fake_cursor(commit=False):
+        yield _EmptyCursor()
+
+    with patch("app.api.deps.verify_neon_auth_token", return_value=ctx.user), patch(
+        "app.api.deps.ensure_user_provisioned", return_value=ctx
+    ), patch("app.core.config.settings.META_APP_ID", "meta-fb-id-789"), patch(
+        "app.core.config.settings.META_APP_SECRET", "meta-fb-sec-012"
+    ), patch("app.api.v1.endpoints.social.get_db_cursor", fake_cursor), patch(
+        "app.api.v1.endpoints.social.write_audit_log"
+    ):
+        status_res = client.get(
+            "/api/v1/integrations/status",
+            headers={"Authorization": "Bearer dummy"},
+        )
+        assert status_res.status_code == 200
+        providers = {p["id"]: p for p in status_res.json()["providers"]}
+        assert providers["instagram"]["configured"] is True
+        assert providers["instagram"]["missingEnvVars"] == []
+        assert providers["facebook"]["configured"] is True
+
+        ig_auth = client.post(
+            "/api/v1/social/oauth/instagram/authorize",
+            headers={"Authorization": "Bearer dummy"},
+            json={"action": "connect", "redirectAfter": "/onboarding?step=2"},
+        )
+        assert ig_auth.status_code == 200
+        ig_body = ig_auth.json()
+        assert ig_body["ok"] is True
+        assert ig_body["configured"] is True
+        assert ig_body["setupRequired"] is False
+        assert ig_body["authorizationUrl"].startswith("https://www.facebook.com/v20.0/dialog/oauth?")
+        assert "client_id=meta-fb-id-789" in ig_body["authorizationUrl"]
 
