@@ -204,23 +204,50 @@ export function SocialMediaManagementSection({
 
   const [accounts, setAccounts] = useState<AdminConnectedSocialAccount[]>([]);
   const [heroLastSync, setHeroLastSync] = useState("Live Sync");
+  const [refreshingAccounts, setRefreshingAccounts] = useState(false);
+
+  const fetchAdminSocialAccounts = React.useCallback(async () => {
+    const res = await fastapiFetch("/admin/social-accounts");
+    if (!res.ok) return null;
+    const data = (await res.json().catch(() => null)) as {
+      accounts?: AdminConnectedSocialAccount[];
+    } | null;
+    return Array.isArray(data?.accounts) ? data.accounts : null;
+  }, []);
 
   useEffect(() => {
     let active = true;
-    fastapiFetch("/admin/social-accounts")
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { accounts?: AdminConnectedSocialAccount[] } | null) => {
-        if (!active || !Array.isArray(data?.accounts)) return;
-        setAccounts(data.accounts);
-        if (data.accounts.length > 0 && data.accounts[0].lastSync) {
-          setHeroLastSync(data.accounts[0].lastSync);
+    fetchAdminSocialAccounts()
+      .then((nextAccounts) => {
+        if (!active || !nextAccounts) return;
+        setAccounts(nextAccounts);
+        if (nextAccounts.length > 0 && nextAccounts[0].lastSync) {
+          setHeroLastSync(nextAccounts[0].lastSync);
         }
       })
       .catch(() => {});
     return () => {
       active = false;
     };
-  }, []);
+  }, [fetchAdminSocialAccounts]);
+
+  const handleManualRefreshAccounts = async () => {
+    setRefreshingAccounts(true);
+    try {
+      const nextAccounts = await fetchAdminSocialAccounts();
+      if (nextAccounts) {
+        setAccounts(nextAccounts);
+        if (nextAccounts.length > 0 && nextAccounts[0].lastSync) {
+          setHeroLastSync(nextAccounts[0].lastSync);
+        }
+        onShowToast("Connected social accounts refreshed.");
+      }
+    } catch {
+      onShowToast("Could not refresh social accounts.");
+    } finally {
+      setRefreshingAccounts(false);
+    }
+  };
 
   // Search & Filter states
   const [searchQuery, setSearchQuery] = useState("");
@@ -716,6 +743,19 @@ export function SocialMediaManagementSection({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              disabled={refreshingAccounts}
+              onClick={() => void handleManualRefreshAccounts()}
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white border border-[#E5D7C4] hover:bg-[#FAF4EB] disabled:opacity-60 text-[#220709] text-xs font-bold shadow-2xs transition-colors cursor-pointer"
+            >
+              <RefreshCw
+                size={13}
+                className={`text-[#590907] ${refreshingAccounts ? "animate-spin" : ""}`}
+              />
+              <span>{refreshingAccounts ? "Refreshing..." : "Refresh"}</span>
+            </button>
+
             <button
               type="button"
               onClick={handleExportCsv}

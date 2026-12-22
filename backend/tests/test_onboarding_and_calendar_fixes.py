@@ -902,3 +902,278 @@ def test_reuploading_event_calendar_replaces_existing_media_and_events():
         assert any("DELETE FROM public.event_calendar_items WHERE startup_id" in s and "source_file_key" in s for s in executed_sqls)
         mock_del_obj.assert_called_once_with(f"{ctx.startup_id}/old.pdf")
 
+
+def test_mandatory_onboarding_progress_and_social_connection_gate():
+    base_ctx = _ctx()
+    startup_state = {
+        "onboarding_completed": False,
+        "subscription_plan": "Starter",
+        "billing_cycle": "monthly",
+        "connected_accounts": [],
+    }
+    ctx = base_ctx.__class__(
+        user=base_ctx.user,
+        role=base_ctx.role,
+        is_platform_admin=base_ctx.is_platform_admin,
+        startup_id=base_ctx.startup_id,
+        member_role=base_ctx.member_role,
+        workspaces=(
+            {
+                "startupId": base_ctx.startup_id,
+                "name": "Acme Brand",
+                "industry": "Retail",
+                "status": "Active",
+                "memberRole": "startup_owner",
+                "isCurrent": True,
+                "onboardingCompleted": False,
+                "isDemo": False,
+                "subscriptionPlan": "Starter",
+                "billingCycle": "monthly",
+            },
+        ),
+    )
+
+    class _GateCursor:
+        def __init__(self):
+            self.last_sql = ""
+            self.last_params = ()
+
+        def execute(self, sql, params=None):
+            self.last_sql = " ".join(str(sql).split())
+            self.last_params = params or ()
+            if "UPDATE public.startups SET subscription_plan = %s, billing_cycle = %s, updated_at = NOW()" in self.last_sql:
+                startup_state["subscription_plan"] = params[0]
+                startup_state["billing_cycle"] = params[1]
+            elif "UPDATE public.startups SET subscription_plan = %s, billing_cycle = %s, onboarding_completed = TRUE" in self.last_sql:
+                startup_state["subscription_plan"] = params[0]
+                startup_state["billing_cycle"] = params[1]
+                startup_state["onboarding_completed"] = True
+
+        def fetchone(self):
+            if "COUNT(*)::int AS cnt FROM public.social_accounts" in self.last_sql:
+                return {"cnt": len(startup_state["connected_accounts"])}
+            if "UPDATE public.startups" in self.last_sql:
+                return {
+                    "id": ctx.startup_id,
+                    "name": "Acme Brand",
+                    "industry": "Retail",
+                    "status": "Active",
+                    "subscription_plan": startup_state["subscription_plan"],
+                    "billing_cycle": startup_state["billing_cycle"],
+                    "onboarding_completed": startup_state["onboarding_completed"],
+                    "onboarding_completed_at": None,
+                }
+            return None
+
+        def fetchall(self):
+            if "FROM public.social_accounts" in self.last_sql:
+                return list(startup_state["connected_accounts"])
+            return []
+
+    @contextmanager
+    def _fake_db_cursor(commit=False):
+        yield _GateCursor()
+
+    with patch("app.api.deps.verify_neon_auth_token", return_value=ctx.user), patch(
+        "app.api.deps.ensure_user_provisioned", return_value=ctx
+    ), patch("app.api.v1.endpoints.onboarding.get_db_cursor", _fake_db_cursor), patch(
+        "app.api.v1.endpoints.onboarding.upsert_startup_profile",
+        return_value={
+            "id": "prof-1",
+            "startup_id": ctx.startup_id,
+            "owner_name": "Brand Owner",
+            "company_name": "Acme Brand",
+            "industry": "Retail",
+            "company_email": "owner@brand.example.com",
+            "brand_colors": ["#590907"],
+            "preferred_platforms": ["instagram"],
+        },
+    ), patch("app.api.v1.endpoints.onboarding.write_audit_log"):
+        me_res = client.get("/api/v1/auth/me", headers={"Authorization": "Bearer dummy"})
+        assert me_res.status_code == 200
+        assert me_res.json()["onboardingCompleted"] is False
+
+        # Step 3 plan choice saves draft progress without completing onboarding
+        prog_res = client.put(
+            "/api/v1/onboarding/progress",
+            headers={"Authorization": "Bearer dummy"},
+            json={
+                "startupId": ctx.startup_id,
+                "companyName": "Acme Brand",
+                "subscriptionPlan": "Growth",
+                "billingCycle": "yearly",
+            },
+        )
+        assert prog_res.status_code == 200
+        assert startup_state["onboarding_completed"] is False
+        assert startup_state["subscription_plan"] == "Growth"
+        assert startup_state["billing_cycle"] == "yearly"
+
+        valid_full_payload = {
+            "startupId": ctx.startup_id,
+            "websiteUrl": "https://acme.com",
+            "companyName": "Acme Brand",
+            "companyEmail": "owner@acme.com",
+            "contactNumber": "+91 9876543210",
+            "companyAddress": "120 MG Road, Bengaluru",
+            "ownerName": "Brand Owner",
+            "businessGoals": "Brand Growth",
+            "subscriptionPlan": "Growth",
+            "billingCycle": "yearly",
+            "requireConnected": True,
+        }
+
+        # Step 4 completion requires at least 1 connected social media account
+        blocked_res = client.put(
+            "/api/v1/onboarding/complete",
+            headers={"Authorization": "Bearer dummy"},
+            json=valid_full_payload,
+        )
+        assert blocked_res.status_code == 400
+        assert startup_state["onboarding_completed"] is False
+
+        # After connecting Instagram via OAuth, completion succeeds and returns socialAccounts
+        startup_state["connected_accounts"].append(
+            {
+                "id": f"soc-{ctx.startup_id}-instagram",
+                "startup_id": ctx.startup_id,
+                "platform": "instagram",
+                "account_name": "Acme IG",
+                "account_handle": "@acme_ig",
+                "external_account_id": "17841400099",
+                "connection_status": "connected",
+                "token_health": "Active",
+                "followers_count": 420,
+                "published_count": 0,
+                "token_expires_at": None,
+                "last_error": None,
+                "last_synced_at": None,
+                "refresh_token_encrypted": None,
+                "metadata": {"ig_user_id": "17841400099"},
+            }
+        )
+        ok_res = client.put(
+            "/api/v1/onboarding/complete",
+            headers={"Authorization": "Bearer dummy"},
+            json=valid_full_payload,
+        )
+        assert ok_res.status_code == 200
+        body = ok_res.json()
+        assert body["onboardingCompleted"] is True
+        assert startup_state["onboarding_completed"] is True
+        ig_acc = next(a for a in body["socialAccounts"] if a["id"] == "instagram")
+        assert ig_acc["connected"] is True
+        assert ig_acc["handle"] == "@acme_ig"
+
+
+def test_onboarding_business_field_validation_rules():
+    ctx = _ctx()
+
+    class _NoopCursor:
+        def execute(self, *_args, **_kwargs):
+            return None
+
+        def fetchone(self):
+            return None
+
+    @contextmanager
+    def _fake_db_cursor(commit=False):
+        yield _NoopCursor()
+
+    base_valid = {
+        "websiteUrl": "desiqo.com",
+        "companyName": "DesiQo Labs",
+        "companyEmail": "founder@desiqo.com",
+        "contactNumber": "+91 9876543210",
+        "companyAddress": "120 Heritage Arcade, Indiranagar #4/2",
+        "ownerName": "Priya Kushwah",
+        "businessGoals": "Brand Awareness",
+        "subscriptionPlan": "Growth",
+        "billingCycle": "monthly",
+    }
+
+    with patch("app.api.deps.verify_neon_auth_token", return_value=ctx.user), patch(
+        "app.api.deps.ensure_user_provisioned", return_value=ctx
+    ), patch("app.api.v1.endpoints.onboarding.get_db_cursor", _fake_db_cursor), patch(
+        "app.api.v1.endpoints.onboarding.upsert_startup_profile",
+        return_value={
+            "id": "prof-1",
+            "startup_id": ctx.startup_id,
+            "owner_name": "Priya Kushwah",
+            "company_name": "DesiQo Labs",
+            "industry": "Retail",
+            "company_email": "founder@desiqo.com",
+            "brand_colors": ["#590907"],
+            "preferred_platforms": ["instagram"],
+        },
+    ):
+        # 1. Valid payload succeeds and normalizes website URL & Indian phone
+        ok = client.put(
+            "/api/v1/onboarding/progress",
+            headers={"Authorization": "Bearer dummy"},
+            json=dict(base_valid),
+        )
+        assert ok.status_code == 200
+
+        # 2. Invalid website URL
+        bad_url = client.put(
+            "/api/v1/onboarding/progress",
+            headers={"Authorization": "Bearer dummy"},
+            json={**base_valid, "websiteUrl": "not-a-valid-url"},
+        )
+        assert bad_url.status_code == 422
+
+        # 3. Company Name rejects numbers, symbols, and >100 chars
+        for invalid_co in ("DesiQo 123", "DesiQo@Labs", "A" * 101):
+            bad_co = client.put(
+                "/api/v1/onboarding/progress",
+                headers={"Authorization": "Bearer dummy"},
+                json={**base_valid, "companyName": invalid_co},
+            )
+            assert bad_co.status_code == 422
+
+        # 4. Email rejects trailing chars/numbers after .com
+        for invalid_email in ("user@company.com123", "user@company.comabc", "bad-email"):
+            bad_em = client.put(
+                "/api/v1/onboarding/progress",
+                headers={"Authorization": "Bearer dummy"},
+                json={**base_valid, "companyEmail": invalid_email},
+            )
+            assert bad_em.status_code == 422
+
+        # 5. Contact Number requires exact 10-digit Indian mobile starting 6-9
+        for invalid_phone in ("1234567890", "987654321", "98765432101", "98765abcde"):
+            bad_ph = client.put(
+                "/api/v1/onboarding/progress",
+                headers={"Authorization": "Bearer dummy"},
+                json={**base_valid, "contactNumber": invalid_phone},
+            )
+            assert bad_ph.status_code == 422
+
+        # 6. Company Address rejects >100 chars and unsupported special chars
+        for invalid_addr in ("Addr " * 25, "120 Street ^~"):
+            bad_ad = client.put(
+                "/api/v1/onboarding/progress",
+                headers={"Authorization": "Bearer dummy"},
+                json={**base_valid, "companyAddress": invalid_addr},
+            )
+            assert bad_ad.status_code == 422
+
+        # 7. Founder/Owner Name rejects digits/symbols and >25 chars
+        for invalid_owner in ("Priya1", "Priya!", "A" * 26):
+            bad_ow = client.put(
+                "/api/v1/onboarding/progress",
+                headers={"Authorization": "Bearer dummy"},
+                json={**base_valid, "ownerName": invalid_owner},
+            )
+            assert bad_ow.status_code == 422
+
+        # 8. Business Goals rejects digits/symbols and >25 chars
+        for invalid_goals in ("Grow 10x", "Grow & Scale", "G" * 26):
+            bad_gl = client.put(
+                "/api/v1/onboarding/progress",
+                headers={"Authorization": "Bearer dummy"},
+                json={**base_valid, "businessGoals": invalid_goals},
+            )
+            assert bad_gl.status_code == 422
+

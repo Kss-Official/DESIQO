@@ -114,13 +114,18 @@ def create_or_update_post_record(
     if post_status not in VALID_POST_STATUSES:
         post_status = "pending"
     caption = str(body.get("caption") or "").strip()
-    scheduled_for = str(body["scheduledFor"]) if body.get("scheduledFor") else None
+    scheduled_for = str(body["scheduledFor"]).strip() if body.get("scheduledFor") else None
     timezone_name = str(body.get("timezone") or "Asia/Kolkata").strip() or "Asia/Kolkata"
     scheduled_at = parse_scheduled_datetime(
         scheduled_for,
         body.get("scheduledAt"),
         timezone_name,
     )
+    if post_status == "scheduled" and scheduled_at is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Valid scheduled date and time required when scheduling a post.",
+        )
     image_url = str(body["imageUrl"]) if body.get("imageUrl") else None
     storage_key = str(body["storageKey"]).strip() if isinstance(body.get("storageKey"), str) and body["storageKey"].strip() else None
     if storage_key and not storage_key.startswith(f"{ctx.startup_id}/"):
@@ -173,7 +178,11 @@ def create_or_update_post_record(
               status = EXCLUDED.status,
               caption = EXCLUDED.caption,
               scheduled_for = EXCLUDED.scheduled_for,
-              scheduled_at = COALESCE(EXCLUDED.scheduled_at, public.desiqo_posts.scheduled_at),
+              scheduled_at = CASE
+                WHEN EXCLUDED.status = 'scheduled' OR EXCLUDED.scheduled_at IS NOT NULL THEN EXCLUDED.scheduled_at
+                WHEN LOWER(COALESCE(EXCLUDED.scheduled_for, '')) IN ('', 'unscheduled') THEN NULL
+                ELSE public.desiqo_posts.scheduled_at
+              END,
               timezone = COALESCE(EXCLUDED.timezone, public.desiqo_posts.timezone),
               image_url = COALESCE(EXCLUDED.image_url, public.desiqo_posts.image_url),
               storage_key = COALESCE(EXCLUDED.storage_key, public.desiqo_posts.storage_key),
@@ -251,19 +260,19 @@ def update_post(
             status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid post status"
         )
 
+    has_scheduled_for = "scheduledFor" in body
+    has_scheduled_at = "scheduledAt" in body
+    has_timezone = "timezone" in body and bool(str(body.get("timezone") or "").strip())
+
     scheduled_for = (
-        str(body["scheduledFor"])
-        if "scheduledFor" in body and body["scheduledFor"] is not None
+        str(body["scheduledFor"]).strip()
+        if has_scheduled_for and body["scheduledFor"] is not None
         else None
     )
-    timezone_name = str(body["timezone"]).strip() if body.get("timezone") else None
-    scheduled_at = (
-        parse_scheduled_datetime(scheduled_for, body.get("scheduledAt"), timezone_name or "Asia/Kolkata")
-        if (scheduled_for is not None or body.get("scheduledAt") is not None)
-        else None
-    )
+    timezone_name = str(body["timezone"]).strip() if has_timezone else None
     title = str(body["title"]).strip() if body.get("title") else None
     caption = str(body["caption"]).strip() if "caption" in body and body["caption"] is not None else None
+    post_version = str(body["postVersion"]).strip() if body.get("postVersion") else None
     rejection_reason = (
         str(body["rejectionReason"]).strip()
         if "rejectionReason" in body and body["rejectionReason"] is not None
@@ -273,14 +282,68 @@ def update_post(
     with get_db_cursor(commit=True) as cur:
         cur.execute(
             """
+            SELECT id, startup_id, status, scheduled_for, scheduled_at, timezone
+            FROM public.desiqo_posts
+            WHERE id = %s AND startup_id = %s
+            LIMIT 1
+            """,
+            (post_id, ctx.startup_id),
+        )
+        existing = cur.fetchone()
+        if not existing:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Post not found for current startup.",
+            )
+
+        effective_status = post_status or existing["status"]
+        effective_timezone = timezone_name or existing.get("timezone") or "Asia/Kolkata"
+        effective_scheduled_for = scheduled_for if has_scheduled_for else existing.get("scheduled_for")
+
+        recompute_schedule = (
+            has_scheduled_for
+            or has_scheduled_at
+            or has_timezone
+            or effective_status == "scheduled"
+        )
+        clear_scheduled_at = False
+        scheduled_at = None
+
+        if recompute_schedule:
+            is_explicit_unschedule = (
+                has_scheduled_for
+                and (scheduled_for is None or scheduled_for.lower() in ("", "unscheduled"))
+                and not (has_scheduled_at and body.get("scheduledAt"))
+            )
+            if is_explicit_unschedule:
+                clear_scheduled_at = True
+            else:
+                scheduled_at = parse_scheduled_datetime(
+                    effective_scheduled_for,
+                    body.get("scheduledAt") if has_scheduled_at else None,
+                    effective_timezone,
+                )
+            if effective_status == "scheduled" and scheduled_at is None:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Valid scheduled date and time required when scheduling a post.",
+                )
+
+        cur.execute(
+            """
             UPDATE public.desiqo_posts
             SET
               status = COALESCE(%s, status),
-              scheduled_for = COALESCE(%s, scheduled_for),
-              scheduled_at = COALESCE(%s, scheduled_at),
+              scheduled_for = CASE WHEN %s THEN %s ELSE scheduled_for END,
+              scheduled_at = CASE
+                WHEN %s THEN NULL
+                WHEN %s IS NOT NULL THEN %s
+                ELSE scheduled_at
+              END,
               timezone = COALESCE(%s, timezone),
               title = COALESCE(%s, title),
               caption = COALESCE(%s, caption),
+              post_version = COALESCE(%s, post_version),
               rejection_reason = COALESCE(%s, rejection_reason),
               published_at = CASE WHEN %s = 'published' THEN COALESCE(published_at, NOW()) ELSE published_at END,
               updated_at = NOW()
@@ -289,11 +352,15 @@ def update_post(
             """,
             (
                 post_status,
+                has_scheduled_for,
                 scheduled_for,
+                clear_scheduled_at,
+                scheduled_at,
                 scheduled_at,
                 timezone_name,
                 title,
                 caption,
+                post_version,
                 rejection_reason,
                 post_status,
                 post_id,
@@ -307,6 +374,20 @@ def update_post(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Post not found for current startup.",
         )
+
+    write_audit_log(
+        actor_user_id=ctx.user.id,
+        actor_role=ctx.role,
+        startup_id=ctx.startup_id,
+        action="post.scheduled" if effective_status == "scheduled" else "post.updated",
+        target_type="desiqo_post",
+        target_id=post_id,
+        metadata={
+            "status": effective_status,
+            "scheduledFor": updated.get("scheduled_for"),
+            "timezone": effective_timezone,
+        },
+    )
 
     return {"ok": True, "post": serialize_post(updated)}
 

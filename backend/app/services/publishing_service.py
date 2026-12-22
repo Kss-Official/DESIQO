@@ -102,6 +102,39 @@ def build_token_request_kwargs(
     return headers, data
 
 
+async def exchange_meta_long_lived_token(
+    client: httpx.AsyncClient,
+    cid: str,
+    csec: str,
+    token: str,
+) -> tuple[str, Optional[int]]:
+    """
+    Exchanges a short-lived or active Meta/Facebook User token for a 60-day
+    long-lived token via Facebook Login's fb_exchange_token grant.
+    """
+    if not cid or not csec or not token:
+        return token, None
+    res = await client.get(
+        PLATFORM_TOKEN_URLS["instagram"],
+        params={
+            "grant_type": "fb_exchange_token",
+            "client_id": cid,
+            "client_secret": csec,
+            "fb_exchange_token": token,
+        },
+    )
+    if res.status_code >= 400:
+        return token, None
+    body = res.json() if res.content else {}
+    exchanged = str(body.get("access_token") or "").strip()
+    expires_in_raw = body.get("expires_in")
+    try:
+        expires_in = int(expires_in_raw) if expires_in_raw is not None else None
+    except (TypeError, ValueError):
+        expires_in = None
+    return (exchanged or token), expires_in
+
+
 def compute_token_health(token_expires_at: Any, connection_status: Optional[str]) -> str:
     if connection_status == "expired":
         return "Expired"
@@ -147,17 +180,29 @@ def parse_scheduled_datetime(
     if lowered.startswith("immediate"):
         return dt.datetime.now(dt.timezone.utc)
 
-    # Normalize formats like "Sun, Nov 29, 2026, 07:19 AM" or "Nov 29, 2026 · 07:19 AM"
-    cleaned = re.sub(r"^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun),\s*", "", text, flags=re.IGNORECASE)
+    # Normalize formats like "Sun, Nov 29, 2026, 07:19 AM", "2026-12-25 10:00 AM", or "Nov 29, 2026 · 07:19 AM"
+    cleaned = re.sub(
+        r"^(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|Mon|Tue|Wed|Thu|Fri|Sat|Sun),\s*",
+        "",
+        text,
+        flags=re.IGNORECASE,
+    )
     cleaned = cleaned.replace("·", ",").strip()
     patterns = (
         "%b %d, %Y, %I:%M %p",
         "%b %d, %Y %I:%M %p",
+        "%B %d, %Y, %I:%M %p",
+        "%B %d, %Y %I:%M %p",
         "%b %d, %Y, %H:%M",
         "%b %d, %Y %H:%M",
+        "%Y-%m-%d, %I:%M %p",
+        "%Y-%m-%d %I:%M %p",
+        "%Y-%m-%d, %H:%M",
         "%Y-%m-%d %H:%M",
+        "%Y-%m-%dT%H:%M",
         "%Y-%m-%d",
         "%b %d, %Y",
+        "%B %d, %Y",
     )
     tz = _safe_zoneinfo(timezone_name)
     for fmt in patterns:
@@ -323,7 +368,12 @@ async def refresh_social_account_token(
         }
 
     refresh_tok = decrypt_secret(account_row.get("refresh_token_encrypted"))
-    if not refresh_tok:
+    current_access_tok = (
+        decrypt_secret(account_row.get("access_token_encrypted"))
+        if not refresh_tok and norm in ("instagram", "facebook")
+        else ""
+    )
+    if not refresh_tok and not current_access_tok:
         return {
             "ok": False,
             "configured": True,
@@ -331,23 +381,41 @@ async def refresh_social_account_token(
             "message": f"Re-authorization required: {label} account has no active refresh token.",
         }
 
-    headers, payload = build_token_request_kwargs(
-        norm,
-        cid,
-        csec,
-        {"grant_type": "refresh_token", "refresh_token": refresh_tok},
-    )
     timeout = float(settings.SOCIAL_REQUEST_TIMEOUT_SECONDS or 30.0)
+    secret_to_scrub = refresh_tok or current_access_tok
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
-            res = await client.post(PLATFORM_TOKEN_URLS[norm], headers=headers, data=payload)
+            if refresh_tok:
+                headers, payload = build_token_request_kwargs(
+                    norm,
+                    cid,
+                    csec,
+                    {"grant_type": "refresh_token", "refresh_token": refresh_tok},
+                )
+                res = await client.post(PLATFORM_TOKEN_URLS[norm], headers=headers, data=payload)
+                default_expires_in = 3600
+            else:
+                res = await client.get(
+                    PLATFORM_TOKEN_URLS[norm],
+                    params={
+                        "grant_type": "fb_exchange_token",
+                        "client_id": cid,
+                        "client_secret": csec,
+                        "fb_exchange_token": current_access_tok,
+                    },
+                )
+                default_expires_in = 5184000
             if res.status_code >= 400:
-                safe_msg = _extract_upstream_error(res, [refresh_tok])
+                safe_msg = _extract_upstream_error(res, [secret_to_scrub])
                 raise RuntimeError(safe_msg or f"Refresh rejected ({res.status_code})")
             token_json = res.json()
             new_access = str(token_json.get("access_token") or "").strip()
-            new_refresh = str(token_json.get("refresh_token") or "").strip() or refresh_tok
-            expires_in = int(token_json.get("expires_in") or 3600)
+            new_refresh = (
+                str(token_json.get("refresh_token") or "").strip() or refresh_tok
+                if refresh_tok
+                else None
+            )
+            expires_in = int(token_json.get("expires_in") or default_expires_in)
             if not new_access:
                 raise RuntimeError("Missing access_token in refresh response")
 
@@ -360,7 +428,7 @@ async def refresh_social_account_token(
                   connection_status = 'connected',
                   token_health = 'Active',
                   access_token_encrypted = %s,
-                  refresh_token_encrypted = %s,
+                  refresh_token_encrypted = COALESCE(%s, refresh_token_encrypted),
                   token_expires_at = %s,
                   last_error = NULL,
                   last_synced_at = NOW(),
@@ -370,7 +438,7 @@ async def refresh_social_account_token(
                 """,
                 (
                     encrypt_secret(new_access),
-                    encrypt_secret(new_refresh),
+                    encrypt_secret(new_refresh) if new_refresh else None,
                     token_expires_at,
                     startup_id,
                     norm,
@@ -379,7 +447,7 @@ async def refresh_social_account_token(
             updated = cur.fetchone()
         return {"ok": True, "refreshed": True, "accessToken": new_access, "accountRow": updated}
     except Exception as exc:
-        err_msg = sanitize_social_error(str(exc), [refresh_tok])
+        err_msg = sanitize_social_error(str(exc), [secret_to_scrub])
         with get_db_cursor(commit=True) as cur:
             cur.execute(
                 """

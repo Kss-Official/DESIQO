@@ -1,9 +1,16 @@
 import json
 from typing import Any, Dict
-from fastapi import APIRouter, Body, Depends, Response
+from fastapi import APIRouter, Body, Depends, HTTPException, Response, status
 from app.api.deps import require_startup_context, require_startup_owner
 from app.db.session import get_db_cursor
-from app.services.tenancy_service import ServerAuthContext, write_audit_log
+from app.services.tenancy_service import (
+    ServerAuthContext,
+    assign_user_to_startup_workspace,
+    delete_user_account_and_data,
+    list_startup_workspace_members,
+    remove_startup_workspace_member,
+    write_audit_log,
+)
 
 router = APIRouter()
 
@@ -137,3 +144,81 @@ def update_startup_settings(
         metadata={"timezone": timezone},
     )
     return {"ok": True, "settings": _serialize_settings(saved)}
+
+
+@router.post("/account-deletion")
+def request_account_deletion(
+    response: Response,
+    body: Dict[str, Any] = Body(...),
+    ctx: ServerAuthContext = Depends(require_startup_context),
+):
+    """
+    Validates explicit user confirmation and executes permanent account,
+    workspace, encrypted social token, and media storage deletion.
+    """
+    response.headers["Cache-Control"] = "no-store"
+    acknowledged = bool(body.get("confirmAcknowledge"))
+    confirm_text = str(body.get("confirmText") or "").strip().upper()
+    if not acknowledged:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Please confirm that you understand account deletion is permanent.",
+        )
+    if confirm_text != "DELETE":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail='Type "DELETE" to confirm account deletion.',
+        )
+
+    reason = body.get("reason")
+    return delete_user_account_and_data(
+        ctx,
+        reason=str(reason).strip() if reason is not None else None,
+    )
+
+
+@router.get("/members")
+def get_workspace_members(
+    response: Response,
+    ctx: ServerAuthContext = Depends(require_startup_context),
+):
+    response.headers["Cache-Control"] = "no-store"
+    return {
+        "startupId": ctx.startup_id,
+        "memberRole": ctx.member_role,
+        "members": list_startup_workspace_members(ctx.startup_id),
+    }
+
+
+@router.post("/members")
+def add_workspace_member(
+    response: Response,
+    body: Dict[str, Any] = Body(...),
+    ctx: ServerAuthContext = Depends(require_startup_owner),
+):
+    response.headers["Cache-Control"] = "no-store"
+    email = str(body.get("email") or "").strip()
+    requested_role = str(body.get("memberRole") or "startup_member").strip()
+    member_role = (
+        "startup_owner" if requested_role == "startup_owner" else "startup_member"
+    )
+    return assign_user_to_startup_workspace(
+        startup_id=ctx.startup_id,
+        email=email,
+        member_role=member_role,
+        actor=ctx,
+    )
+
+
+@router.delete("/members/{user_id}")
+def remove_workspace_member(
+    user_id: str,
+    response: Response,
+    ctx: ServerAuthContext = Depends(require_startup_owner),
+):
+    response.headers["Cache-Control"] = "no-store"
+    return remove_startup_workspace_member(
+        startup_id=ctx.startup_id,
+        target_user_id=user_id,
+        actor=ctx,
+    )

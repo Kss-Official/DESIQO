@@ -730,7 +730,7 @@ export function SubscriptionPlansStep({
           </button>
 
           <span className="text-[10.5px] sm:text-[11px] font-medium text-[#7A7269] text-right">
-            Select any plan above to launch your DesiQo Workspace
+            Select any plan above to continue to Connect Your Social Presence
           </span>
         </div>
       </div>

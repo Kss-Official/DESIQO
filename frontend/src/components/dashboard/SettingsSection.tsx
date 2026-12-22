@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   AlertCircle,
   Bell,
@@ -17,11 +19,12 @@ import {
   Share2,
   ShieldCheck,
   Sparkles,
+  Trash2,
   User,
 } from "lucide-react";
 import { SocialIconBadge } from "./SocialIconBadge";
 import { authClient } from "@/lib/auth/client";
-import { fastapiFetch } from "@/lib/api/fastapi";
+import { clearFastApiTokenCache, fastapiFetch } from "@/lib/api/fastapi";
 import {
   DashboardSectionId,
   OnboardingProfileData,
@@ -36,7 +39,8 @@ type SettingsPanelId =
   | "social"
   | "privacy"
   | "password"
-  | "subscription";
+  | "subscription"
+  | "account-deletion";
 
 interface SettingsSectionProps {
   profile: OnboardingProfileData;
@@ -105,6 +109,13 @@ const SETTINGS_CARDS: SettingsCategoryCard[] = [
     description:
       "View your plan details, billing cycle and manage your subscription.",
     icon: <CreditCard size={18} />,
+  },
+  {
+    id: "account-deletion",
+    title: "Account Deletion",
+    description:
+      "Permanently delete your DESIQO account, workspace data, and connected social tokens.",
+    icon: <Trash2 size={18} />,
   },
 ];
 
@@ -428,6 +439,7 @@ export function SettingsSection({
   onNavigate,
   onShowToast,
 }: SettingsSectionProps) {
+  const router = useRouter();
   const [expandedPanel, setExpandedPanel] = useState<SettingsPanelId | null>(
     null
   );
@@ -481,6 +493,14 @@ export function SettingsSection({
     type: "error" | "success";
     text: string;
   } | null>(null);
+
+  // Account Deletion
+  const [deletionConfirmOpen, setDeletionConfirmOpen] = useState(false);
+  const [deletionAcknowledge, setDeletionAcknowledge] = useState(false);
+  const [deletionConfirmText, setDeletionConfirmText] = useState("");
+  const [deletionReason, setDeletionReason] = useState("");
+  const [deletingAccount, setDeletingAccount] = useState(false);
+  const [deletionError, setDeletionError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -1127,6 +1147,241 @@ export function SettingsSection({
                   </div>
                 ))}
               </div>
+            </div>
+          )}
+
+          {panelId === "account-deletion" && (
+            <div className="space-y-4">
+              <div className="rounded-2xl border border-[#FECACA] bg-[#FEF2F2]/75 p-4 space-y-2.5">
+                <div className="flex items-start gap-2.5">
+                  <AlertCircle
+                    size={16}
+                    className="text-[#B91C1C] shrink-0 mt-0.5"
+                  />
+                  <div className="space-y-1 text-xs text-[#7F1D1D]">
+                    <p className="font-bold text-[#991B1B]">
+                      Permanent Account &amp; Data Deletion
+                    </p>
+                    <p className="leading-relaxed">
+                      Submitting an account deletion request permanently deletes
+                      your DESIQO profile, saved brand assets, generated posts,
+                      media and event calendar files, and disconnects all stored
+                      social media OAuth tokens (Facebook, Instagram, LinkedIn,
+                      and X). Content already published to external platforms
+                      must be removed directly on those platforms.
+                    </p>
+                  </div>
+                </div>
+                <div className="pl-6">
+                  <Link
+                    href="/data-deletion"
+                    className="text-[11px] font-bold text-[#590907] hover:underline underline-offset-4"
+                  >
+                    Read Data Deletion Instructions →
+                  </Link>
+                </div>
+              </div>
+
+              {!deletionConfirmOpen ? (
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <p className="text-[11px] text-[#6B655E]">
+                    Need help or cannot access your account? Contact{" "}
+                    <a
+                      href="mailto:desiqokss26@gmail.com?subject=Request%20for%20DESIQO%20Account%20and%20Data%20Deletion"
+                      className="font-semibold text-[#590907] hover:underline"
+                    >
+                      desiqokss26@gmail.com
+                    </a>
+                    .
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDeletionError(null);
+                      setDeletionConfirmOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#B91C1C] hover:bg-[#991B1B] text-white text-xs font-bold transition-colors cursor-pointer"
+                  >
+                    <Trash2 size={13} />
+                    <span>Request Account Deletion</span>
+                  </button>
+                </div>
+              ) : (
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    setDeletionError(null);
+
+                    if (!deletionAcknowledge) {
+                      const msg =
+                        "Please confirm that you understand account deletion is permanent.";
+                      setDeletionError(msg);
+                      onShowToast(msg);
+                      return;
+                    }
+                    if (deletionConfirmText.trim().toUpperCase() !== "DELETE") {
+                      const msg = 'Type "DELETE" to confirm account deletion.';
+                      setDeletionError(msg);
+                      onShowToast(msg);
+                      return;
+                    }
+
+                    setDeletingAccount(true);
+                    try {
+                      const res = await fastapiFetch(
+                        "/settings/account-deletion",
+                        {
+                          method: "POST",
+                          body: JSON.stringify({
+                            confirmAcknowledge: deletionAcknowledge,
+                            confirmText: deletionConfirmText.trim(),
+                            reason: deletionReason.trim() || undefined,
+                          }),
+                        }
+                      );
+                      const data = (await res.json().catch(() => null)) as {
+                        ok?: boolean;
+                        deleted?: boolean;
+                        detail?: string;
+                        message?: string;
+                      } | null;
+
+                      if (!res.ok || !data?.deleted) {
+                        const msg =
+                          data?.detail ||
+                          data?.message ||
+                          "Unable to process account deletion right now.";
+                        setDeletionError(msg);
+                        onShowToast(msg);
+                        return;
+                      }
+
+                      clearFastApiTokenCache();
+                      await authClient.signOut().catch(() => {});
+                      try {
+                        window.localStorage.removeItem(
+                          "desiqo_onboarding_profile"
+                        );
+                        window.localStorage.removeItem(
+                          "desiqo_linkedin_seeded_v1"
+                        );
+                        window.sessionStorage.removeItem("desiqo_signup_user");
+                        window.sessionStorage.removeItem(
+                          "desiqo_dashboard_section"
+                        );
+                      } catch {
+                        // Ignore client storage cleanup errors
+                      }
+                      onShowToast(
+                        data.message ||
+                          "Your DESIQO account and data have been deleted."
+                      );
+                      router.replace("/data-deletion?deleted=1");
+                    } catch {
+                      const msg =
+                        "Network error while submitting account deletion request.";
+                      setDeletionError(msg);
+                      onShowToast(msg);
+                    } finally {
+                      setDeletingAccount(false);
+                    }
+                  }}
+                  className="rounded-2xl border border-[#E7D8C7] bg-[#FCF9F5] p-4 space-y-3.5"
+                >
+                  <p className="text-xs font-bold text-[#4B0807]">
+                    Confirm Permanent Account Deletion
+                  </p>
+
+                  <label className="flex items-start gap-2.5 text-xs text-[#4B0807] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={deletionAcknowledge}
+                      onChange={(e) => setDeletionAcknowledge(e.target.checked)}
+                      className="mt-0.5 accent-[#B91C1C] cursor-pointer"
+                    />
+                    <span>
+                      I understand that this action permanently deletes my
+                      DESIQO account data, posts, media assets, and disconnects
+                      all connected social media tokens.
+                    </span>
+                  </label>
+
+                  <div>
+                    <label
+                      htmlFor="delete-confirm-input"
+                      className="block text-[11px] font-bold text-[#4B0807] mb-1"
+                    >
+                      Type <span className="font-mono">DELETE</span> to confirm
+                    </label>
+                    <input
+                      id="delete-confirm-input"
+                      type="text"
+                      value={deletionConfirmText}
+                      onChange={(e) => setDeletionConfirmText(e.target.value)}
+                      placeholder="DELETE"
+                      autoComplete="off"
+                      className="w-full rounded-xl border border-[#E2D3BE] bg-white px-3.5 py-2 text-xs text-[#220709] outline-none focus:border-[#B91C1C]"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="delete-reason-input"
+                      className="block text-[11px] font-bold text-[#4B0807] mb-1"
+                    >
+                      Reason for leaving (optional)
+                    </label>
+                    <input
+                      id="delete-reason-input"
+                      type="text"
+                      value={deletionReason}
+                      onChange={(e) => setDeletionReason(e.target.value)}
+                      placeholder="Optional feedback"
+                      maxLength={160}
+                      className="w-full rounded-xl border border-[#E2D3BE] bg-white px-3.5 py-2 text-xs text-[#220709] outline-none focus:border-[#590907]"
+                    />
+                  </div>
+
+                  {deletionError && (
+                    <div
+                      role="alert"
+                      className="rounded-xl px-3.5 py-2.5 flex items-center gap-2 text-xs font-semibold bg-[#FEF2F2] border border-[#FECACA] text-[#B91C1C]"
+                    >
+                      <AlertCircle size={14} className="shrink-0" />
+                      <span>{deletionError}</span>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                    <button
+                      type="button"
+                      disabled={deletingAccount}
+                      onClick={() => {
+                        setDeletionConfirmOpen(false);
+                        setDeletionAcknowledge(false);
+                        setDeletionConfirmText("");
+                        setDeletionReason("");
+                        setDeletionError(null);
+                      }}
+                      className="px-4 py-2 rounded-xl bg-white border border-[#DFD2C1] hover:bg-[#FAF1E4] disabled:opacity-60 text-xs font-bold text-[#4B0807] cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={deletingAccount}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#B91C1C] hover:bg-[#991B1B] disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer"
+                    >
+                      <Trash2 size={13} />
+                      <span>
+                        {deletingAccount
+                          ? "Deleting Account..."
+                          : "Confirm Account Deletion"}
+                      </span>
+                    </button>
+                  </div>
+                </form>
+              )}
             </div>
           )}
     </div>

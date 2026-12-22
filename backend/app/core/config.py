@@ -1,8 +1,11 @@
 import json
+from pathlib import Path
 from typing import List, Set, Union
 from urllib.parse import urlparse
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_BACKEND_ENV_FILE = str(Path(__file__).resolve().parents[2] / ".env")
 
 
 class Settings(BaseSettings):
@@ -98,7 +101,7 @@ class Settings(BaseSettings):
 
     model_config = SettingsConfigDict(
         case_sensitive=True,
-        env_file=".env",
+        env_file=(_BACKEND_ENV_FILE, ".env"),
         extra="ignore",
     )
 

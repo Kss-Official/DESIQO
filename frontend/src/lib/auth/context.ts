@@ -71,7 +71,10 @@ async function resolveOrCreateMembership(
      FROM public.startup_members sm
      INNER JOIN public.startups s ON s.id = sm.startup_id
      WHERE sm.user_id = $1 AND sm.status = 'Active'
-     ORDER BY sm.created_at ASC
+     ORDER BY
+       CASE WHEN sm.member_role = 'startup_member' THEN 0 ELSE 1 END,
+       sm.updated_at DESC,
+       sm.created_at ASC
      LIMIT 1`,
     [user.id]
   );

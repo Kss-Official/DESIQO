@@ -1,6 +1,17 @@
 "use client";
 
 import { authClient } from "@/lib/auth/client";
+import {
+  clearActiveWorkspaceId,
+  getActiveWorkspaceId,
+  setActiveWorkspaceId,
+} from "./workspaceStorage";
+
+export {
+  clearActiveWorkspaceId,
+  getActiveWorkspaceId,
+  setActiveWorkspaceId,
+};
 
 let cachedToken: string | null = null;
 let cachedExpiresAtMs = 0;
@@ -76,6 +87,11 @@ export async function fastapiFetch(
 
   if (!(init.body instanceof FormData) && init.body !== undefined && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
+  }
+
+  const activeWorkspaceId = getActiveWorkspaceId();
+  if (activeWorkspaceId && !headers.has("X-Desiqo-Workspace")) {
+    headers.set("X-Desiqo-Workspace", activeWorkspaceId);
   }
 
   const token = await getClientBearerToken();

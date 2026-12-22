@@ -18,7 +18,13 @@ from app.services.publishing_service import (
     refresh_social_account_token,
     sync_social_account_metrics,
 )
-from app.services.tenancy_service import ServerAuthContext, write_audit_log
+from app.services.tenancy_service import (
+    ServerAuthContext,
+    assign_user_to_startup_workspace,
+    list_startup_workspace_members,
+    remove_startup_workspace_member,
+    write_audit_log,
+)
 
 router = APIRouter()
 
@@ -504,6 +510,55 @@ def delete_admin_startup(
         metadata={"name": deleted["name"]},
     )
     return {"ok": True, "deletedId": deleted["id"]}
+
+
+@router.get("/startups/{startup_id}/members")
+def list_admin_startup_members(
+    startup_id: str,
+    response: Response,
+    _ctx: ServerAuthContext = Depends(require_platform_admin),
+):
+    response.headers["Cache-Control"] = "no-store"
+    return {
+        "startupId": startup_id,
+        "members": list_startup_workspace_members(startup_id),
+    }
+
+
+@router.post("/startups/{startup_id}/members")
+def assign_admin_startup_member(
+    startup_id: str,
+    response: Response,
+    body: Dict[str, Any] = Body(...),
+    ctx: ServerAuthContext = Depends(require_platform_admin),
+):
+    response.headers["Cache-Control"] = "no-store"
+    email = str(body.get("email") or "").strip()
+    requested_role = str(body.get("memberRole") or "startup_member").strip()
+    member_role = (
+        "startup_owner" if requested_role == "startup_owner" else "startup_member"
+    )
+    return assign_user_to_startup_workspace(
+        startup_id=startup_id,
+        email=email,
+        member_role=member_role,
+        actor=ctx,
+    )
+
+
+@router.delete("/startups/{startup_id}/members/{user_id}")
+def remove_admin_startup_member(
+    startup_id: str,
+    user_id: str,
+    response: Response,
+    ctx: ServerAuthContext = Depends(require_platform_admin),
+):
+    response.headers["Cache-Control"] = "no-store"
+    return remove_startup_workspace_member(
+        startup_id=startup_id,
+        target_user_id=user_id,
+        actor=ctx,
+    )
 
 
 @router.get("/social-accounts")

@@ -2,6 +2,7 @@ import base64
 import datetime as dt
 import hashlib
 import json
+import re
 import secrets
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlencode
@@ -19,6 +20,7 @@ from app.services.publishing_service import (
     build_token_request_kwargs,
     compute_token_health,
     dispatch_due_scheduled_posts,
+    exchange_meta_long_lived_token,
     execute_post_publish,
     refresh_social_account_token,
     sanitize_social_error,
@@ -101,18 +103,24 @@ def _create_oauth_state_url(
         raise ValueError(f"Missing credentials: {', '.join(missing)}")
 
     cfg = SOCIAL_PLATFORM_CATALOG[platform]
+    safe_redirect = (
+        redirect_after
+        if redirect_after and redirect_after.startswith("/") and not redirect_after.startswith("//")
+        else "/dashboard?section=social-accounts"
+    )
     state = secrets.token_urlsafe(24)
     code_verifier = secrets.token_urlsafe(48) if platform == "twitter" else None
     expires_at = dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=10)
 
     with get_db_cursor(commit=True) as cur:
+        cur.execute("DELETE FROM public.oauth_states WHERE expires_at < NOW()")
         cur.execute(
             """
             INSERT INTO public.oauth_states (
               state, startup_id, user_id, platform, action, code_verifier, redirect_after, expires_at
             ) VALUES (%s, %s, %s::uuid, %s, %s, %s, %s, %s)
             """,
-            (state, startup_id, user_id, platform, action, code_verifier, redirect_after, expires_at),
+            (state, startup_id, user_id, platform, action, code_verifier, safe_redirect, expires_at),
         )
 
     params: Dict[str, str] = {
@@ -130,6 +138,22 @@ def _create_oauth_state_url(
     return f"{cfg['authUrl']}?{urlencode(params)}"
 
 
+def serialize_social_permissions(ctx: ServerAuthContext) -> Dict[str, Any]:
+    can_manage = ctx.member_role == "startup_owner" or ctx.is_platform_admin
+    return {
+        "startupId": ctx.startup_id,
+        "role": ctx.role,
+        "memberRole": ctx.member_role,
+        "isPlatformAdmin": ctx.is_platform_admin,
+        "canView": True,
+        "canPublish": True,
+        "canConnect": can_manage,
+        "canRefresh": can_manage,
+        "canSync": can_manage,
+        "canDisconnect": can_manage,
+    }
+
+
 def _serialize_account(platform: str, row: Dict[str, Any] | None) -> Dict[str, Any]:
     cfg = SOCIAL_PLATFORM_CATALOG[platform]
     _cid, _csec, missing = _get_client_creds(platform)
@@ -141,6 +165,7 @@ def _serialize_account(platform: str, row: Dict[str, Any] | None) -> Dict[str, A
     return {
         "id": platform,
         "recordId": row["id"] if row else None,
+        "startupId": row.get("startup_id") if row else None,
         "name": cfg["name"],
         "cardTitle": cfg["cardTitle"],
         "description": cfg["description"],
@@ -203,7 +228,11 @@ def list_social_accounts(
         _serialize_account(plat, by_platform.get(plat))
         for plat in ("instagram", "facebook", "linkedin", "twitter")
     ]
-    return {"startupId": ctx.startup_id, "accounts": accounts}
+    return {
+        "startupId": ctx.startup_id,
+        "accounts": accounts,
+        "permissions": serialize_social_permissions(ctx),
+    }
 
 
 @router.post("/oauth/{platform}/authorize")
@@ -266,9 +295,14 @@ async def oauth_callback(
     if norm not in SOCIAL_PLATFORM_CATALOG:
         raise HTTPException(status_code=404, detail="Unsupported social platform")
 
+    state = (state or "").strip()
+    code = (code or "").split("#", 1)[0].strip()
+    error = (error or "").strip()
+
     fallback_redirect = f"{settings.FRONTEND_BASE_URL.rstrip('/')}/dashboard?section=social-accounts"
     if not state:
-        return RedirectResponse(f"{fallback_redirect}&oauth=error&platform={norm}&reason=missing_state")
+        reason = re.sub(r"[^a-zA-Z0-9_-]", "_", error)[:64] if error else "missing_state"
+        return RedirectResponse(f"{fallback_redirect}&oauth=error&platform={norm}&reason={reason or 'missing_state'}")
 
     with get_db_cursor(commit=True) as cur:
         cur.execute(
@@ -319,6 +353,13 @@ async def oauth_callback(
             if not access_token:
                 raise RuntimeError("Missing access_token in OAuth response")
 
+            if norm in ("instagram", "facebook"):
+                access_token, long_expires = await exchange_meta_long_lived_token(
+                    client, cid, csec, access_token
+                )
+                if long_expires:
+                    expires_in = long_expires
+
             prof_res = await client.get(
                 cfg["profileUrl"],
                 headers={"Authorization": f"Bearer {access_token}"},
@@ -346,16 +387,35 @@ async def oauth_callback(
                 if pages_res.status_code < 400:
                     pages = pages_res.json().get("data") or []
                     if pages:
-                        p0 = pages[0]
-                        meta["page_id"] = str(p0.get("id") or "")
-                        meta["page_name"] = str(p0.get("name") or "")
-                        if p0.get("access_token"):
-                            meta["page_access_token_encrypted"] = encrypt_secret(str(p0["access_token"]))
+                        selected_page = pages[0]
+                        if norm == "instagram":
+                            ig_page = next(
+                                (
+                                    p
+                                    for p in pages
+                                    if isinstance(p.get("instagram_business_account"), dict)
+                                    and p["instagram_business_account"].get("id")
+                                ),
+                                None,
+                            )
+                            if ig_page is not None:
+                                selected_page = ig_page
+
+                        meta["page_id"] = str(selected_page.get("id") or "")
+                        meta["page_name"] = str(selected_page.get("name") or "")
+                        if selected_page.get("access_token"):
+                            meta["page_access_token_encrypted"] = encrypt_secret(
+                                str(selected_page["access_token"])
+                            )
                         if norm == "facebook":
-                            followers = int(p0.get("followers_count") or p0.get("fan_count") or followers)
+                            followers = int(
+                                selected_page.get("followers_count")
+                                or selected_page.get("fan_count")
+                                or followers
+                            )
                             if meta["page_name"]:
                                 acct_name = meta["page_name"]
-                        ig = p0.get("instagram_business_account")
+                        ig = selected_page.get("instagram_business_account")
                         if norm == "instagram" and isinstance(ig, dict) and ig.get("id"):
                             meta["ig_user_id"] = str(ig["id"])
                             followers = int(ig.get("followers_count") or followers)
@@ -376,6 +436,49 @@ async def oauth_callback(
             if granted_scopes
             else cfg["scopes"]
         )
+
+        duplicate_workspace_id = None
+        if norm == "instagram" and meta.get("ig_user_id"):
+            with get_db_cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT sa.startup_id
+                    FROM public.social_accounts sa
+                    INNER JOIN public.startups s ON s.id = sa.startup_id
+                    WHERE sa.platform = 'instagram'
+                      AND sa.startup_id <> %s
+                      AND sa.connection_status = 'connected'
+                      AND s.is_demo = FALSE
+                      AND sa.metadata->>'ig_user_id' = %s
+                    LIMIT 1
+                    """,
+                    (state_row["startup_id"], str(meta["ig_user_id"])),
+                )
+                dup_row = cur.fetchone()
+                if (
+                    dup_row
+                    and dup_row.get("startup_id")
+                    and dup_row["startup_id"] != state_row["startup_id"]
+                ):
+                    duplicate_workspace_id = dup_row["startup_id"]
+
+        if duplicate_workspace_id:
+            write_audit_log(
+                actor_user_id=str(state_row["user_id"]),
+                actor_role="startup_owner",
+                startup_id=state_row["startup_id"],
+                action="social.oauth_duplicate_blocked",
+                target_type="social_account",
+                target_id=norm,
+                metadata={
+                    "platform": norm,
+                    "handle": handle,
+                    "existingStartupId": duplicate_workspace_id,
+                },
+            )
+            return RedirectResponse(
+                f"{dest_base}{sep}oauth=error&platform={norm}&reason=instagram_already_connected"
+            )
 
         with get_db_cursor(commit=True) as cur:
             cur.execute(
@@ -474,39 +577,34 @@ async def refresh_oauth_token(
         )
         row = cur.fetchone()
 
-    if not row or not row.get("refresh_token_encrypted"):
-        auth_url = _create_oauth_state_url(
-            platform=norm,
-            startup_id=ctx.startup_id,
-            user_id=ctx.user.id,
-            action="refresh",
+    can_refresh_server_side = bool(
+        row
+        and (
+            row.get("refresh_token_encrypted")
+            or (norm in ("instagram", "facebook") and row.get("access_token_encrypted"))
         )
-        return {
-            "ok": False,
-            "configured": True,
-            "reauthRequired": True,
-            "platform": norm,
-            "authorizationUrl": auth_url,
-            "message": f"Redirect to {cfg['name']} authorization to renew access & refresh tokens.",
-        }
-
-    ref_result = await refresh_social_account_token(norm, ctx.startup_id, row)
-    if ref_result.get("ok"):
-        updated = ref_result.get("accountRow")
-        write_audit_log(
-            actor_user_id=ctx.user.id,
-            actor_role=ctx.role,
-            startup_id=ctx.startup_id,
-            action="social.token_refreshed",
-            target_type="social_account",
-            target_id=updated["id"] if updated else norm,
-            metadata={"platform": norm},
-        )
-        return {
-            "ok": True,
-            "refreshed": True,
-            "account": _serialize_account(norm, updated),
-        }
+    )
+    if can_refresh_server_side and row is not None:
+        ref_result = await refresh_social_account_token(norm, ctx.startup_id, row)
+        if ref_result.get("ok"):
+            updated = ref_result.get("accountRow")
+            write_audit_log(
+                actor_user_id=ctx.user.id,
+                actor_role=ctx.role,
+                startup_id=ctx.startup_id,
+                action="social.token_refreshed",
+                target_type="social_account",
+                target_id=updated["id"] if updated else norm,
+                metadata={"platform": norm},
+            )
+            return {
+                "ok": True,
+                "refreshed": True,
+                "account": _serialize_account(norm, updated),
+            }
+        failure_msg = ref_result.get("message") or f"{cfg['name']} token expired; re-authorization required."
+    else:
+        failure_msg = f"Redirect to {cfg['name']} authorization to renew access & refresh tokens."
 
     auth_url = _create_oauth_state_url(
         platform=norm,
@@ -514,13 +612,22 @@ async def refresh_oauth_token(
         user_id=ctx.user.id,
         action="refresh",
     )
+    write_audit_log(
+        actor_user_id=ctx.user.id,
+        actor_role=ctx.role,
+        startup_id=ctx.startup_id,
+        action="social.oauth_started",
+        target_type="social_account",
+        target_id=norm,
+        metadata={"platform": norm, "action": "refresh"},
+    )
     return {
         "ok": False,
         "configured": True,
         "reauthRequired": True,
         "platform": norm,
         "authorizationUrl": auth_url,
-        "message": ref_result.get("message") or f"{cfg['name']} refresh token expired; re-authorization required.",
+        "message": failure_msg,
     }
 
 
